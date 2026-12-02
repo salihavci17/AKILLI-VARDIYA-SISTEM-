@@ -45,6 +45,36 @@ test('normal günde izinli seçilir ve daha sonra kaldırılır', () => {
     assert.equal(vm.runInContext('marketVardiyalarGuncel[0].izinli', context), null);
 });
 
+test('aynı günde birden fazla market personeli izinli seçilip eski kayıt şemasına uyumlu kaydedilir', () => {
+    const { context } = uygulama();
+    vm.runInContext("marketIzinliDegistir(0, 'A'); marketIzinliDegistir(0, 'B', null)", context);
+    assert.equal(vm.runInContext('marketIzinliler(marketVardiyalarGuncel[0]).map(p => p.isim).join(",")', context), 'A,B');
+    assert.equal(vm.runInContext('Object.values(marketAlanlari(marketVardiyalarGuncel[0])).flat().filter(Boolean).length', context), 1);
+    context.roundTrip = vm.runInContext('marketNormalize(marketKayitVerisi())', context);
+    assert.equal(vm.runInContext('marketIzinliler(roundTrip[0]).map(p => p.isim).join(",")', context), 'A,B');
+});
+
+test('eksik vardiya, yedekle tamamlanmadan kaydedilmez', async () => {
+    const { context, mesajlar } = uygulama();
+    vm.runInContext("marketIzinliDegistir(0, 'A'); marketIzinliDegistir(0, 'B', null)", context);
+    await vm.runInContext('marketDegisiklikleriKaydet()', context);
+    assert.match(mesajlar.at(-1), /boş vardiya var/);
+});
+
+test('son kayıtlı market dönemi yeniden açılışta bulunur', () => {
+    const { context } = uygulama();
+    const values = new Map();
+    context.localStorage = {
+        getItem: key => values.get(key) || null,
+        setItem: (key, value) => values.set(key, value),
+        get length() { return values.size; },
+        key: index => [...values.keys()][index] || null
+    };
+    vm.runInContext("localStorage.setItem('guzelel_market_son_kayit', JSON.stringify({baslangic:'2026-10-12', hafta:3}))", context);
+    assert.equal(vm.runInContext('marketKayitliDonem().baslangic', context), '2026-10-12');
+    assert.equal(vm.runInContext('marketKayitliDonem().hafta', context), 3);
+});
+
 test('vardiyadaki kişi, diğer vardiyadaki veya izinli personelle değiştirilebilir', () => {
     const { context } = uygulama();
     vm.runInContext("marketVardiyaKisiDegistir(0, 'gece8', marketPersoneller[1])", context);

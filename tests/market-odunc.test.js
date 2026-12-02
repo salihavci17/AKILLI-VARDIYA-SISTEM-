@@ -110,3 +110,23 @@ test('ödünç kaldırılınca iki kişilik izin günü geri gelir', () => {
     assert.equal(vm.runInContext('marketVardiyalarGuncel[0].tip', context), 'izin_gunu');
     assert.equal(vm.runInContext('Object.keys(marketOduncHaritasi(marketVardiyalarGuncel[0].tarih)).length', context), 0);
 });
+
+test('birden fazla market izni, birden fazla uygun benzinlik yedeğiyle kapatılabilir', () => {
+    const { context } = uygulama();
+    vm.runInContext(`
+        vardiyalarGuncel.forEach(v => {
+            v.haftalikIzinli = '';
+            v.izinli = [];
+            v.yedek = ['D', 'E'];
+        });
+        marketIzinliDegistir(0, 'A');
+        marketIzinliDegistir(0, 'B', null);
+        marketOduncEkle(0, personeller[0]);
+        marketOduncEkle(0, personeller[1]);
+    `, context);
+
+    assert.equal(vm.runInContext('marketVardiyalarGuncel[0].tip', context), 'normal');
+    assert.equal(vm.runInContext('marketIzinliler(marketVardiyalarGuncel[0]).map(p => p.isim).join(",")', context), 'A,B');
+    assert.equal(vm.runInContext('Object.values(marketAlanlari(marketVardiyalarGuncel[0])).flat().filter(p => p?.odunc).length', context), 2);
+    assert.ok(vm.runInContext('marketNormalize(marketKayitVerisi())', context));
+});

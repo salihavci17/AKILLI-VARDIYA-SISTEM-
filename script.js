@@ -714,8 +714,8 @@ function tabloyuGoster(vardiyalar) {
             }).join('')}
             <td class="benz-izinli-td" data-gun="${i}">
                 ${dinlenme.haftalik ? `<span class="personel-etiket izin">${esc(dinlenme.haftalik)}</span>` : '<span class="vardiya-bos">Haftalık izin atanmamış</span>'}
-                ${dinlenme.ekIzinliler.length ? `<br><small>Ek izinli: ${dinlenme.ekIzinliler.map(n => `<span class="ek-izinli-etiket">${esc(n)}${duzenlemeModu ? ` <button type="button" class="ek-izinli-cikar" data-gun="${i}" data-p="${esc(n)}" aria-label="${esc(n)} ek iznini kaldır">✖</button>` : ''}</span>`).join(' ')}</small>` : ''}
-                ${dinlenme.yedek.length ? `<br><small>Yedek: ${dinlenme.yedek.map(esc).join(', ')}</small>` : ''}
+                ${dinlenme.ekIzinliler.length ? `<br><small class="ek-izinli-aciklama">Ek izinli: ${dinlenme.ekIzinliler.map(n => `<span class="ek-izinli-etiket">${esc(n)}${duzenlemeModu ? ` <button type="button" class="ek-izinli-cikar" data-gun="${i}" data-p="${esc(n)}" aria-label="${esc(n)} ek iznini kaldır">✖</button>` : ''}</span>`).join(' ')}</small>` : ''}
+                ${dinlenme.yedek.length ? `<br><small class="yedek-aciklama">Yedek: ${dinlenme.yedek.map(esc).join(', ')}</small>` : ''}
                 ${duzenlemeModu ? `<br><button class="izinli-ekle-btn" data-gun="${i}" style="margin-top:5px; padding:2px 8px; font-size:10px;">🔄 Haftalık izinliyi seç</button> <button class="ek-izinli-ekle-btn" data-gun="${i}" style="margin-top:5px; padding:2px 8px; font-size:10px;">➕ Ek izinli ekle</button>` : ''}
             </td>
             <td class="yillik-izin-td">${dinlenme.yillik.length ? dinlenme.yillik.map(n => `<span class="personel-etiket izin">${esc(n)}</span>`).join('') : '<span class="vardiya-bos">—</span>'}</td>
@@ -1245,6 +1245,17 @@ async function whatsappPaylas() {
     });
 }
 
+function yazdirmaOlceginiAyarla() {
+    const container = document.querySelector('.container');
+    if (!container) return;
+    container.style.removeProperty('--print-zoom');
+    const naturalSize = container.getBoundingClientRect();
+    const usableWidth = 1122 - 46;
+    const usableHeight = 794 - 70;
+    const olcek = Math.min(1, usableWidth / naturalSize.width, usableHeight / naturalSize.height);
+    container.style.setProperty('--print-zoom', olcek.toFixed(3));
+}
+
 // ============ MARKET VARDİYASI ============
 // Dinlenme kuralı: 00:00'da biten (akşam / 12 saatlik gündüz) personel hemen ardından gece çalışamaz.
 function permutasyonlar(a) {
@@ -1511,7 +1522,7 @@ async function marketKadroDegisinceYenile() {
 
 function marketEtiket(p, gun, vardiya, saat) {
     if (!p) return `<span class="market-personel-etiket market-bos-slot" data-gun="${gun}" data-vardiya="${vardiya}">⚠️ Boş vardiya<br><span class="saat-bilgisi">${saat}</span></span>`;
-    const not = p.odunc ? ' 🔁<small>(ödünç)</small>' : p.gecici ? ' ⏱️<small>(geçici)</small>' : '';
+    const not = p.odunc ? ' <small class="market-odunc-notu">(ödünç)</small>' : p.gecici ? ' ⏱️<small>(geçici)</small>' : '';
     return `<span class="market-personel-etiket ${p.cinsiyet === 'E' ? 'erkek' : 'kadin'}" data-p="${esc(p.isim)}" data-gun="${gun}" data-vardiya="${vardiya}">${esc(p.isim)}${not}<br><span class="saat-bilgisi">${saat}</span></span>`;
 }
 
@@ -1911,6 +1922,10 @@ function olaylariBagla() {
     $('kaydetBtn').addEventListener('click', degisiklikleriOnayla);
     $('iptalBtn').addEventListener('click', degisiklikleriIptal);
     $('printBtn').addEventListener('click', () => window.print());
+    window.addEventListener('beforeprint', yazdirmaOlceginiAyarla);
+    window.addEventListener('afterprint', () => {
+        document.querySelector('.container')?.style?.removeProperty('--print-zoom');
+    });
     $('sifirlaBtn').addEventListener('click', sifirlaTumDegisiklikler);
 
     $('marketEkleBtn').addEventListener('click', marketPersonelEkle);

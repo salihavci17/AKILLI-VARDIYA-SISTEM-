@@ -1,0 +1,55 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const path = require('node:path');
+
+const script = fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
+const styles = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8');
+
+function uygulama(contentHeight = 700, contentWidth = 1000) {
+    let olcek;
+    const container = {
+        scrollHeight: contentHeight,
+        scrollWidth: contentWidth,
+        getBoundingClientRect: () => ({ height: contentHeight, width: contentWidth }),
+        style: {
+            setProperty: (_key, value) => { olcek = value; },
+            removeProperty: () => {}
+        }
+    };
+    const context = vm.createContext({
+        document: {
+            querySelectorAll: () => Array(satirSayisi).fill({}),
+            querySelector: () => container
+        },
+        window: { addEventListener() {} },
+        console
+    });
+    vm.runInContext(script, context);
+    return { context, olcek: () => olcek };
+}
+
+test('print stylesheet places petrol station above market on one A4 landscape page', () => {
+    assert.match(styles, /@page\s*\{\s*size:\s*A4 landscape;/);
+    assert.match(styles, /#tabloKarti\s*\{\s*order:\s*1;/);
+    assert.match(styles, /\.kart:has\(\.market-tablo-wrapper\)\s*\{\s*order:\s*2;/);
+    assert.match(styles, /break-inside:\s*avoid/);
+});
+
+test('print hides borrowed and extra-leave labels but keeps the staff names', () => {
+    assert.match(styles, /\.market-odunc-notu/);
+    assert.match(styles, /\.ek-izinli-aciklama/);
+    assert.match(script, /class="market-odunc-notu">\(ödünç\)<\/small>/);
+    assert.match(script, /class="ek-izinli-aciklama">Ek izinli:/);
+});
+
+test('print scale is reduced only when both schedules exceed the one-page row target', () => {
+    const normal = uygulama(700, 1000);
+    vm.runInContext('yazdirmaOlceginiAyarla()', normal.context);
+    assert.equal(normal.olcek(), '1.000');
+
+    const dense = uygulama(1600, 1000);
+    vm.runInContext('yazdirmaOlceginiAyarla()', dense.context);
+    assert.equal(dense.olcek(), '0.453');
+});

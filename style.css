@@ -405,29 +405,102 @@ button:hover {
 }
 
 @media print {
-    @page { size: landscape; margin: 1.5cm; }
-    body { background: white; padding: 0; margin: 0; }
+    @page { size: A4 landscape; margin: 6mm; }
+    html, body { width: 100%; height: auto; background: white; padding: 0; margin: 0; }
+    body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .container {
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+        max-width: none;
+        margin: 0;
+        zoom: var(--print-zoom, 1);
+    }
+    .container > * { min-width: 0; width: 100%; }
+    .header-card { order: 0; }
+    #tabloKarti { order: 1; }
+    .kart:has(.market-tablo-wrapper) { order: 2; }
     .toolbar, .btn-group, .footer, .personel-container, .form-row, .market-odunc-btn, .market-izinli-sec-btn,
-    #izinListesi, #kuralListesi, .istatistik, .kart:not(:has(table)),
-    #kontrolMesaji, .market-tablo-wrapper .toolbar, .btn-edit, .btn-save, .btn-cancel,
-    .btn-excel, .btn-whatsapp, .btn-print, .btn-primary, .btn-secondary,
+    .market-izinli-kaldir-btn, #izinListesi, #kuralListesi, .istatistik, .kart:not(:has(table)),
+    #kontrolMesaji, #marketKontrolMesaji, .market-tablo-wrapper .toolbar, .market-tablo-wrapper .basarili,
+    .btn-edit, .btn-save, .btn-cancel, .btn-excel, .btn-whatsapp, .btn-print, .btn-primary, .btn-secondary,
     .btn-duzenle, .btn-kaydet, .btn-iptal, .market-uyari, .kurallar-grid,
-    .header-card .badge, .header-card .subtitle { display: none !important; }
-    .header-card { display: block !important; background: none !important; padding: 0 0 20px 0 !important; text-align: center; }
-    .header-card h1 { font-size: 16px; color: black; justify-content: center; margin: 0; }
-    .kart { padding: 0; margin: 0 0 30px 0; box-shadow: none; background: white; page-break-inside: avoid; border: none; }
-    .kart h2 { font-size: 14px; font-weight: bold; margin-bottom: 10px; padding-left: 0; border-left: none; text-align: center; color: black; display: block !important; }
-    .kart:first-of-type h2::before { content: "⛽ AKARYAKIT - "; font-weight: bold; }
-    .kart:has(.market-tablo-wrapper) h2::before { content: "🏪 MARKET - "; font-weight: bold; }
-    .table-container, .market-tablo-wrapper { border: none; overflow: visible; display: block !important; }
-    .vardiya-tablosu, .market-vardiya-tablosu { font-size: 9px; width: 100%; min-width: 0; border-collapse: collapse; margin-top: 5px; }
-    .vardiya-tablosu th, .vardiya-tablosu td, .market-vardiya-tablosu th, .market-vardiya-tablosu td { border: 1px solid #000 !important; padding: 3px; text-align: center; }
+    .header-card .badge, .header-card .subtitle, .ara-ekle-btn, .ek-izinli-cikar, .ek-izinli-ekle-btn,
+    .ek-izinli-aciklama, .market-odunc-notu { display: none !important; }
+    .header-card { display: block !important; background: none !important; padding: 0 0 2mm 0 !important; margin: 0 !important; text-align: center; }
+    .header-card h1 { font-size: 10pt; color: black; justify-content: center; margin: 0; }
+    #tabloKarti, .kart:has(.market-tablo-wrapper) {
+        display: block !important;
+        padding: 0 !important;
+        margin: 0 0 2mm !important;
+        min-width: 0;
+        width: 100%;
+        box-shadow: none !important;
+        background: white !important;
+        border: none !important;
+        break-inside: avoid;
+        page-break-inside: avoid;
+    }
+    #tabloKarti::before, .kart:has(.market-tablo-wrapper) h2 {
+        display: block !important;
+        font-size: 9pt;
+        font-weight: bold;
+        margin: 0 0 1mm;
+        padding: 0;
+        border: 0;
+        text-align: center;
+        color: black;
+    }
+    #tabloKarti::before { content: "⛽ BENZİNLİK VARDİYASI"; }
+    .kart:has(.market-tablo-wrapper) h2 { font-size: 0; margin-bottom: 1mm; }
+    .kart:has(.market-tablo-wrapper) h2::before { content: "🏪 MARKET VARDİYASI"; font-size: 9pt; }
+    .table-container, .market-tablo-wrapper { border: none; overflow: visible; display: block !important; margin: 0; padding: 0; }
+    .vardiya-tablosu, .market-vardiya-tablosu {
+        font-size: 6.5pt;
+        line-height: 1.05;
+        width: 100%;
+        min-width: 0;
+        border-collapse: collapse;
+        margin: 0;
+        table-layout: fixed;
+    }
+    .vardiya-tablosu th, .vardiya-tablosu td, .market-vardiya-tablosu th, .market-vardiya-tablosu td {
+        border: 0.5pt solid #000 !important;
+        padding: 1px 2px !important;
+        text-align: center;
+        line-height: 1.05;
+    }
+    .vardiya-tablosu thead, .market-vardiya-tablosu thead { display: table-header-group; }
+    .vardiya-tablosu tr, .market-vardiya-tablosu tr { break-inside: avoid; page-break-inside: avoid; }
+    .vardiya-tablosu th:nth-child(1), .vardiya-tablosu td:nth-child(1) { width: 11%; }
+    .vardiya-tablosu th:nth-child(2), .vardiya-tablosu td:nth-child(2) { width: 8%; }
+    .vardiya-tablosu th:nth-child(3), .vardiya-tablosu td:nth-child(3) { width: 8%; }
+    .vardiya-tablosu th:nth-child(4), .vardiya-tablosu td:nth-child(4) { width: 8%; }
+    .vardiya-tablosu th:nth-child(5), .vardiya-tablosu td:nth-child(5) { width: 8%; }
+    .vardiya-tablosu th:nth-child(6), .vardiya-tablosu td:nth-child(6) { width: 8%; }
+    .vardiya-tablosu th:nth-child(7), .vardiya-tablosu td:nth-child(7) { width: 32%; }
+    .vardiya-tablosu th:nth-child(8), .vardiya-tablosu td:nth-child(8) { width: 17%; }
+    .market-vardiya-tablosu th:nth-child(1), .market-vardiya-tablosu td:nth-child(1) { width: 13%; }
+    .market-vardiya-tablosu th:nth-child(2), .market-vardiya-tablosu td:nth-child(2),
+    .market-vardiya-tablosu th:nth-child(3), .market-vardiya-tablosu td:nth-child(3),
+    .market-vardiya-tablosu th:nth-child(4), .market-vardiya-tablosu td:nth-child(4) { width: 20%; }
+    .market-vardiya-tablosu th:nth-child(5), .market-vardiya-tablosu td:nth-child(5) { width: 27%; }
+    .benz-izinli-td small { display: block; font-size: 5.5pt; line-height: 1; }
     .gece-hucre, .sabah-hucre, .aksam-hucre, .araSabah-hucre, .araAksam-hucre,
     .market-gece, .market-gunduz, .market-aksam, .tarih-hucre { background: none !important; }
-    .personel-etiket, .market-personel-etiket { background: none !important; color: black !important; padding: 0 !important; font-weight: normal; display: inline; border: none; }
+    .personel-etiket, .market-personel-etiket {
+        background: none !important;
+        color: black !important;
+        padding: 0 !important;
+        margin: 0 !important;
+        font-size: 6pt !important;
+        line-height: 1;
+        font-weight: normal;
+        display: inline;
+        border: none;
+    }
     .personel-etiket.erkek, .personel-etiket.kadin, .personel-etiket.izin,
     .market-personel-etiket.erkek, .market-personel-etiket.kadin { background: none !important; color: black !important; }
-    .ara-ekle-btn { display: none !important; }
-    .ek-izinli-cikar, .ek-izinli-ekle-btn { display: none !important; }
     .saat-bilgisi, .izin-gunu-badge, .haftasonu-badge { display: none !important; }
+    .market-izinli-kayit { display: inline; }
 }

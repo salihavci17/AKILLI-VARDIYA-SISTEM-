@@ -222,6 +222,10 @@ button:hover {
 .personel-etiket.erkek { background: #2980b9; color: white; }
 .personel-etiket.kadin { background: #e84393; color: white; }
 .personel-etiket.izin { background: #f1c40f; color: #2c3e50; }
+.ek-izinli-etiket { display: inline-block; margin: 2px; padding: 2px 6px; border-radius: 12px; background: #dbeafe; color: #1e3a8a; white-space: nowrap; }
+.ek-izinli-cikar { padding: 1px 5px; font-size: 9px; background: #64748b; }
+.ek-izinli-ekle-btn { background: #2563eb; }
+.ek-izinli-ekle-btn:hover { background: #1d4ed8; }
 
 .personel-dropdown {
     position: absolute;
@@ -424,5 +428,6 @@ button:hover {
     .personel-etiket.erkek, .personel-etiket.kadin, .personel-etiket.izin,
     .market-personel-etiket.erkek, .market-personel-etiket.kadin { background: none !important; color: black !important; }
     .ara-ekle-btn { display: none !important; }
+    .ek-izinli-cikar, .ek-izinli-ekle-btn { display: none !important; }
     .saat-bilgisi, .izin-gunu-badge, .haftasonu-badge { display: none !important; }
 }

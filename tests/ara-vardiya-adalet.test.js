@@ -129,6 +129,55 @@ test('yıllık izin haftalık izinden ayrı kalır ve elle ara vardiyaya yalnız
     ) || '', /çalışamaz/);
 });
 
+test('düzenleme modunda sınırsız sayıda ek izinli seçilebilir ve kaldırılabilir', () => {
+    const context = uygulama();
+    personelSayisi(context, 4, 2);
+    vm.runInContext(`
+        const tarih = new Date(2026, 10, 19);
+        vardiyalarGuncel = [{
+            tarih, gece: ['E0'], araSabah: [], sabah: [], araAksam: [], aksam: [],
+            haftalikIzinli: 'E1', ekIzinliler: [], izinli: ['E1'], yedek: [],
+            haftasonu: false
+        }];
+        duzenlemeModu = true;
+        menuAc = (anchor, secenekler) => { sonMenu = secenekler; };
+    `, context);
+
+    for (const isim of ['K0', 'K1', 'E2']) {
+        vm.runInContext('ekIzinliEkle(0, {})', context);
+        assert.ok(vm.runInContext(`sonMenu.some(x => x.metin.includes('${isim}'))`, context));
+        vm.runInContext(`sonMenu.find(x => x.metin.includes('${isim}')).islem()`, context);
+    }
+
+    assert.equal(vm.runInContext('JSON.stringify(vardiyalarGuncel[0].ekIzinliler)', context), '["K0","K1","E2"]');
+    assert.equal(vm.runInContext('vardiyalarGuncel[0].haftalikIzinli', context), 'E1');
+    assert.equal(vm.runInContext('vardiyalarGuncel[0].yedek.join(",")', context), 'E3');
+    assert.match(context.elements.get('tabloAlan').innerHTML, /Ek izinli ekle/);
+    assert.match(context.elements.get('tabloAlan').innerHTML, /Ek izinli:.*K0/);
+    assert.match(vm.runInContext(
+        "vardiyaListesiDogrula(0, 'sabah', ['K0'])", context
+    ), /ek izinli/);
+
+    vm.runInContext("ekIzinliCikar(0, 'K1')", context);
+    assert.equal(vm.runInContext('vardiyalarGuncel[0].ekIzinliler.join(",")', context), 'K0,E2');
+    assert.equal(vm.runInContext('vardiyalarGuncel[0].yedek.join(",")', context), 'E3,K1');
+});
+
+test('eski kayıtlı izinliler haftalık ve ek izin olarak ayrıştırılır', () => {
+    const context = uygulama();
+    personelSayisi(context, 3, 0);
+    vm.runInContext(`
+        const tarih = new Date(2026, 10, 19);
+        vardiyalarGuncel = [{
+            tarih, gece: [], araSabah: [], sabah: [], araAksam: [], aksam: [],
+            izinli: ['E0', 'E1', 'E2'], yedek: [], haftasonu: false
+        }];
+    `, context);
+
+    assert.equal(vm.runInContext('haftalikIzinIsmi(vardiyalarGuncel[0])', context), 'E0');
+    assert.equal(vm.runInContext('ekIzinliIsimleri(vardiyalarGuncel[0]).join(",")', context), 'E1,E2');
+});
+
 test('adalet hesabı market saatlerini, gece/hafta sonu yükünü ve haftalık izni kapsar', () => {
     const context = uygulama();
     personelSayisi(context, 2, 0);
@@ -163,12 +212,13 @@ test('onaylanan kayıt ara vardiyaları, haftalık izni ve yedekleri saklar', as
             { isim: 'E0', cinsiyet: 'E', yetkinlik: 'hepsi' },
             { isim: 'E1', cinsiyet: 'E', yetkinlik: 'hepsi' },
             { isim: 'K0', cinsiyet: 'K', yetkinlik: 'hepsi' },
-            { isim: 'E2', cinsiyet: 'E', yetkinlik: 'hepsi' }
+            { isim: 'E2', cinsiyet: 'E', yetkinlik: 'hepsi' },
+            { isim: 'E3', cinsiyet: 'E', yetkinlik: 'hepsi' }
         ];
         vardiyalarGuncel = [{
             tarih, gece: ['E0'], araSabah: ['K0'], sabah: [], araAksam: [],
-            aksam: ['E1'], haftalikIzinli: 'E2', yedek: [],
-            izinli: ['E2'], haftasonu: false
+            aksam: ['E1'], haftalikIzinli: 'E2', ekIzinliler: ['E3'], yedek: [],
+            izinli: ['E2', 'E3'], haftasonu: false
         }];
         sonBaslangic = tarih;
         sonGunSayisi = 1;
@@ -179,5 +229,7 @@ test('onaylanan kayıt ara vardiyaları, haftalık izni ve yedekleri saklar', as
     assert.deepEqual(kayit[0].araSabah, ['K0']);
     assert.deepEqual(kayit[0].araAksam, []);
     assert.equal(kayit[0].haftalikIzinli, 'E2');
+    assert.deepEqual(kayit[0].ekIzinliler, ['E3']);
+    assert.deepEqual(kayit[0].izinli, ['E2', 'E3']);
     assert.deepEqual(kayit[0].yedek, []);
 });

@@ -1314,6 +1314,11 @@ function benzinlikCakisma(isim, tarih, marketVardiya) {
     return null;
 }
 
+function benzinlikYedekMi(isim, tarih) {
+    const vardiya = vardiyalarGuncel.find(v => tarihAnahtar(v.tarih) === tarihAnahtar(tarih));
+    return !!vardiya && gunlukDinlenmeDurumu(vardiya).yedek.includes(isim);
+}
+
 function marketVardiyaOlustur(haftaSayisi, baslangic) {
     const kalici = marketKalici();
     if (kalici.length !== 3) {
@@ -1602,6 +1607,7 @@ function marketOduncKaldir(gun) {
 
 function marketOduncYerlesimi(gun, p) {
     const v = marketVardiyalarGuncel[gun];
+    if (!benzinlikYedekMi(p.isim, v.tarih)) return null;
     const onceki = marketOncekiVardiyalar(marketVardiyalarGuncel[gun - 1]);
     const yarin = marketOncekiVardiyalar(marketVardiyalarGuncel[gun + 1]);
     const odunc = { isim: p.isim, cinsiyet: p.cinsiyet, yetkinlik: 'ikisi_de', odunc: true };
@@ -1621,7 +1627,7 @@ function marketOduncEkleDropdown(btn) {
     }
     const adaylar = personeller.filter(p => !marketPersoneller.some(m => m.isim === p.isim)
         && marketOduncYerlesimi(gun, p));
-    if (!adaylar.length) { alert('Bu gün için benzinlik, yetkinlik ve dinlenme koşullarına uygun ödünç personel bulunamadı.'); return; }
+    if (!adaylar.length) { alert('Bu gün için benzinlikte yedek görünen ve yetkinlik/dinlenme koşullarına uygun ödünç personel bulunamadı.'); return; }
     menuAc(btn, adaylar.map(p => ({
         metin: `➕ ${p.isim} (benzinlik)`,
         islem: () => marketOduncEkle(gun, p)

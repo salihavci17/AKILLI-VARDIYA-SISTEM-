@@ -17,6 +17,8 @@ let originalVardiyalar = null;
 let marketVardiyalarGuncel = [];
 let marketDuzenlemeModu = false;
 let marketDuzenlemeOncesi = null;
+let marketSonBaslangic = null;
+let marketSonHafta = null;
 
 const GUN_ADLARI = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
 const saatler = {
@@ -221,8 +223,9 @@ function takvimAnahtari(onek, baslangic, adet) {
 async function takvimKaydet(onek, koleksiyon, baslangic, adet, veri) {
     const key = takvimAnahtari(onek, baslangic, adet);
     localStorage.setItem(key, JSON.stringify(veri));
-    if (!db) return;
-    try { await setDoc(doc(db, koleksiyon, key), { data: veri }); } catch (e) { console.error("Takvim kaydedilemedi", e); }
+    if (!db) return true;
+    try { await setDoc(doc(db, koleksiyon, key), { data: veri }); return true; }
+    catch (e) { console.error("Takvim buluta kaydedilemedi", e); return false; }
 }
 
 async function takvimOku(onek, koleksiyon, baslangic, adet) {
@@ -245,6 +248,42 @@ async function takvimSil(onek, koleksiyon, baslangic, adet) {
     localStorage.removeItem(key);
     if (!db) return;
     try { await setDoc(doc(db, koleksiyon, key), { data: [] }); } catch (e) { console.error("Takvim silinemedi", e); }
+}
+
+async function sonTakvimKaydet(anahtar, koleksiyon, baslangic, adet, veri) {
+    const kayit = { baslangic: tarihAnahtar(baslangic), adet, veri, kaydedildi: Date.now() };
+    localStorage.setItem(anahtar, JSON.stringify(kayit));
+    if (!db) return true;
+    try { await setDoc(doc(db, koleksiyon, 'son_kayit'), { data: kayit }); return true; }
+    catch (e) { console.error("Son takvim buluta kaydedilemedi", e); return false; }
+}
+
+async function sonTakvimOku(anahtar, koleksiyon) {
+    const yerel = yerelOku(anahtar);
+    if (!db) return yerel;
+    try {
+        const snap = await getDoc(doc(db, koleksiyon, 'son_kayit'));
+        const bulut = snap.exists() ? snap.data().data : null;
+        if (bulut && (!yerel || (bulut.kaydedildi || 0) > (yerel.kaydedildi || 0))) {
+            localStorage.setItem(anahtar, JSON.stringify(bulut));
+            return bulut;
+        }
+    } catch (e) { console.error("Son takvim buluttan yüklenemedi", e); }
+    return yerel;
+}
+
+function eskiTakvimDonemi(onek, maxAdet) {
+    const donemler = [];
+    for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        const match = new RegExp(`^${onek}_(\\d{4}-\\d{2}-\\d{2})_(\\d+)$`).exec(key || '');
+        if (!match) continue;
+        const veri = yerelOku(key), adet = Number(match[2]);
+        if (Array.isArray(veri) && veri.length && adet >= 1 && adet <= maxAdet) {
+            donemler.push({ baslangic: match[1], adet, veri });
+        }
+    }
+    return donemler.sort((a, b) => b.baslangic.localeCompare(a.baslangic))[0] || null;
 }
 
 // ============ BENZİNLİK VARDİYA ÜRETİMİ ============
@@ -586,14 +625,15 @@ function hafizayiGuncelle(vardiyalar) {
 }
 
 // zorla=true: kayıtlı takvimi yok sayıp yeniden üretir
-async function takvimOlustur(zorla = false) {
+async function takvimOlustur(zorla = false, acilisKaydi = null, kayitBekleniyor = false) {
     if (duzenlemeModu) duzenlemeModunuKapat();
     const { gunSayisi, baslangic } = benzinlikParametreleri();
     const hafizaKullan = $('hafizaKullan').value === 'evet';
 
-    if (hafizaKullan && zorla !== true) {
-        const kayitli = await takvimOku("guzelel_takvim", "takvimler", baslangic, gunSayisi);
-        const gecerli = kayitli && kayitli.every(v => ['gece', 'sabah', 'aksam'].every(t => Array.isArray(v[t])));
+    if (zorla !== true) {
+        const kayitli = acilisKaydi || await takvimOku("guzelel_takvim", "takvimler", baslangic, gunSayisi);
+        const gecerli = Array.isArray(kayitli) && kayitli.length && kayitli.every(v =>
+            v && !Number.isNaN(new Date(v.tarih).getTime()) && ['gece', 'sabah', 'aksam'].every(t => Array.isArray(v[t])));
         if (gecerli) {
             const v = kayitli.map(x => ({ ...x, tarih: new Date(x.tarih), izinli: x.izinli || [] }));
             sonBaslangic = baslangic; sonGunSayisi = gunSayisi;
@@ -601,6 +641,11 @@ async function takvimOlustur(zorla = false) {
             takvimiGoster(v, yeniFormat
                 ? '✅ Kayıtlı takvim yüklendi.'
                 : '⚠️ Bu kayıt ara vardiya öncesi oluşturulmuş. Yeni ara vardiyaları ve günlük haftalık izni eklemek için "VARDİYASINI YENİDEN OLUŞTUR" düğmesine basın.');
+            return;
+        }
+        if (kayitli || kayitBekleniyor) {
+            mesajGoster('kontrolMesaji', 'uyari', '⚠️ Kayıtlı benzinlik çizelgesi okunamadı; kayıt silinmedi. Yeniden oluşturmak için ilgili düğmeyi kullanın.');
+            $('tabloKarti').style.display = 'block';
             return;
         }
     }
@@ -951,11 +996,13 @@ async function degisiklikleriOnayla() {
         izinli: [...new Set([v.haftalikIzinli, ...ekIzinliIsimleri(v)].filter(Boolean))],
         haftasonu: v.haftasonu
     }));
-    await takvimKaydet("guzelel_takvim", "takvimler", sonBaslangic, sonGunSayisi, saklanacak);
+    const takvimBulutta = await takvimKaydet("guzelel_takvim", "takvimler", sonBaslangic, sonGunSayisi, saklanacak);
+    const sonBulutta = await sonTakvimKaydet("guzelel_benzinlik_son_kayit", "takvimler", sonBaslangic, sonGunSayisi, saklanacak);
     await veriKaydet();
     duzenlemeModunuKapat();
     istatistikGoster(vardiyalarGuncel);
-    mesajGoster('kontrolMesaji', 'basarili', '✅ Değişiklikler onaylandı ve kaydedildi.');
+    mesajGoster('kontrolMesaji', takvimBulutta && sonBulutta && db ? 'basarili' : 'uyari',
+        takvimBulutta && sonBulutta && db ? '✅ Değişiklikler onaylandı ve kaydedildi.' : '⚠️ Çizelge bu tarayıcıya kaydedildi, ancak buluta kaydedilemedi.');
 }
 
 function duzenlemeModunuAc() {
@@ -991,9 +1038,12 @@ function degisiklikleriIptal() {
 
 async function sifirlaTumDegisiklikler() {
     if (!confirm("Kayıtlı takvim silinecek ve vardiyalar yeniden oluşturulacak. Emin misiniz?")) return;
-    const { gunSayisi, baslangic } = benzinlikParametreleri();
+    const { gunSayisi, baslangic } = sonBaslangic && sonGunSayisi
+        ? { gunSayisi: sonGunSayisi, baslangic: sonBaslangic } : benzinlikParametreleri();
     await takvimSil("guzelel_takvim", "takvimler", baslangic, gunSayisi);
+    const bulutta = await sonTakvimKaydet("guzelel_benzinlik_son_kayit", "takvimler", baslangic, gunSayisi, null);
     await takvimOlustur(true);
+    if (!bulutta) alert('Sıfırlama buluta kaydedilemedi; başka cihazlarda eski kayıt görünebilir.');
 }
 
 function istatistikGoster(vardiyalar) {
@@ -1075,10 +1125,11 @@ function kuralListesiniGoster() {
     }).join('');
 }
 
-// Veri değişince kayıtlı takvim geçersiz olur; yeniden üretilir.
 async function verisiDegisti() {
     await veriKaydet();
-    if ($('tabloKarti').style.display !== 'none') await takvimOlustur(true);
+    if (vardiyalarGuncel.length) {
+        mesajGoster('kontrolMesaji', 'uyari', '⚠️ Personel, izin veya kurallar değişti. Mevcut çizelge korundu; değişiklikleri uygulamak için çizelgeyi düzenleyin veya yeniden oluşturun.');
+    }
 }
 
 window.personelSil = async (idx) => {
@@ -1360,19 +1411,20 @@ function marketParametreleri() {
     return { hafta, baslangic };
 }
 
-// Kayıtlı veriyi güncel personel nesneleriyle eşler; eşleşmeyen varsa geçersiz sayar.
-// Ödünç personel market listesinde değil benzinlik listesinde aranır.
+// Kayıtlı personeli güncel listeyle eşler; silinenleri çizelgede korur.
 function marketNormalize(kayit) {
     const bul = (p) => {
         if (!p) return null;
         if (p.odunc) {
             const b = personelBul(p.isim);
-            return b ? { isim: b.isim, cinsiyet: b.cinsiyet, yetkinlik: 'ikisi_de', odunc: true } : null;
+            return b ? { isim: b.isim, cinsiyet: b.cinsiyet, yetkinlik: 'ikisi_de', odunc: true }
+                : (p.isim ? p : null);
         }
-        return marketPersoneller.find(m => m.isim === p.isim) || null;
+        return marketPersoneller.find(m => m.isim === p.isim) || (p.isim ? p : null);
     };
     const sonuc = [];
     for (const v of kayit) {
+        if (!v || typeof v !== 'object') return null;
         const tarih = new Date(v.tarih);
         if (Number.isNaN(tarih.getTime())) return null;
         const eskiIzinliler = Array.isArray(v.izinliler)
@@ -1428,7 +1480,6 @@ async function marketPersonelEkle() {
         if (marketKalici().length >= 3) { alert("Kalıcı kadro en fazla 3 kişi olabilir. Ek ihtiyaç için geçici personel ekleyin."); return; }
         kisi.izinGunu = marketOtomatikIzinGunu();
     }
-    if (marketVardiyalarGuncel.length && !confirm('Personel eklendiğinde bu market çizelgesi yeniden oluşturulup kaydedilecek; elle yapılan değişiklikler kaybolacak. Devam edilsin mi?')) return;
     marketPersoneller.push(kisi);
     $('marketYeniIsim').value = '';
     marketPersonelListesiniGoster();
@@ -1437,7 +1488,7 @@ async function marketPersonelEkle() {
 }
 
 window.marketPersonelSil = async function (idx) {
-    const uyari = marketVardiyalarGuncel.length ? ' Market çizelgesi değişebilir ve elle yapılan değişiklikler kaybolabilir.' : '';
+    const uyari = marketVardiyalarGuncel.length ? ' Mevcut çizelge korunur; personeli çizelgeden ayrıca düzenleyin.' : '';
     if (!confirm(`${marketPersoneller[idx].isim} silinsin mi?${uyari}`)) return;
     marketPersoneller.splice(idx, 1);
     marketPersonelListesiniGoster();
@@ -1446,10 +1497,16 @@ window.marketPersonelSil = async function (idx) {
 };
 
 async function marketKadroDegisinceYenile() {
-    await marketTakvimOlustur(true);
-    if (!marketVardiyalarGuncel.length) return;
-    await marketTakvimiKaydet();
-    mesajGoster('marketKontrolMesaji', 'basarili', '✅ Kadro değişti; market vardiyası yenilendi ve kaydedildi.');
+    if (!marketVardiyalarGuncel.length) {
+        if (await sonTakvimOku('guzelel_market_son_kayit', 'market_takvimler')) {
+            $('marketTabloWrapper').style.display = 'block';
+            mesajGoster('marketKontrolMesaji', 'uyari', '⚠️ Kayıtlı çizelge korunuyor. Yeniden oluşturmak için ilgili düğmeyi kullanın.');
+            return;
+        }
+        await marketTakvimOlustur();
+        return;
+    }
+    mesajGoster('marketKontrolMesaji', 'uyari', '⚠️ Market kadrosu değişti. Mevcut çizelge korundu; değişiklikleri uygulamak için çizelgeyi düzenleyin veya yeniden oluşturun.');
 }
 
 function marketEtiket(p, gun, vardiya, saat) {
@@ -1741,17 +1798,27 @@ function marketIzinliDegistir(gun, yeniIzinliIsim, eskiIzinliIsim = undefined) {
     marketDegisti('✏️ İzinli personel değiştirildi. Onaylayın.');
 }
 
-async function marketTakvimOlustur(zorla = false) {
+async function marketTakvimOlustur(zorla = false, acilisKaydi = null, kayitBekleniyor = false) {
     if (marketDuzenlemeModu) marketDuzenlemeModunuKapat();
     const { hafta, baslangic } = marketParametreleri();
     if (zorla !== true && zorla !== 'kullanici') {
-        const kayitli = await takvimOku("guzelel_market_takvim", "market_takvimler", baslangic, hafta);
-        const v = kayitli ? marketNormalize(kayitli) : null;
+        const kayitli = acilisKaydi || await takvimOku("guzelel_market_takvim", "market_takvimler", baslangic, hafta);
+        const v = Array.isArray(kayitli) && kayitli.length ? marketNormalize(kayitli) : null;
         if (v) {
             marketVardiyalarGuncel = v;
+            marketSonBaslangic = baslangic; marketSonHafta = hafta;
             marketTabloyuGoster(v);
             $('marketTabloWrapper').style.display = 'block';
-            mesajGoster('marketKontrolMesaji', 'basarili', '✅ Kayıtlı market takvimi yüklendi.');
+            const eksik = v.some(gun => [...marketIzinliler(gun), ...Object.values(marketAlanlari(gun)).flat()]
+                .some(p => p && !(p.odunc ? personelBul(p.isim) : marketPersoneller.some(m => m.isim === p.isim))));
+            mesajGoster('marketKontrolMesaji', eksik ? 'uyari' : 'basarili', eksik
+                ? '⚠️ Kayıtlı market çizelgesi korundu; listeden silinen personel içeriyor. Çizelgeyi gözden geçirin.'
+                : '✅ Kayıtlı market takvimi yüklendi.');
+            return;
+        }
+        if (kayitli || kayitBekleniyor) {
+            $('marketTabloWrapper').style.display = 'block';
+            mesajGoster('marketKontrolMesaji', 'uyari', '⚠️ Kayıtlı market çizelgesi okunamadı; kayıt silinmedi. Yeniden oluşturmak için ilgili düğmeyi kullanın.');
             return;
         }
     }
@@ -1764,6 +1831,7 @@ async function marketTakvimOlustur(zorla = false) {
         return;
     }
     marketVardiyalarGuncel = sonuc.vardiyalar;
+    marketSonBaslangic = baslangic; marketSonHafta = hafta;
     marketTabloyuGoster(marketVardiyalarGuncel);
     $('marketTabloWrapper').style.display = 'block';
     const atanmayanlar = marketAtanmayanGeciciler(marketVardiyalarGuncel);
@@ -1800,27 +1868,13 @@ function marketKayitVerisi() {
         : { tip: "izin_gunu", tarih: v.tarih.toISOString(), gecePersonel: v.gecePersonel, gunduzPersonel: v.gunduzPersonel, izinli: v.izinli, ekIzinliler: v.ekIzinliler || [] });
 }
 
-function marketKayitliDonem() {
-    const son = yerelOku('guzelel_market_son_kayit');
-    if (son?.baslangic && Number.isInteger(son.hafta) && son.hafta >= 1 && son.hafta <= 12) return son;
-    if (typeof localStorage === 'undefined') return null;
-    const donemler = [];
-    for (let i = 0; i < localStorage.length; i++) {
-        const key = localStorage.key(i);
-        const eslesme = /^guzelel_market_takvim_(\d{4}-\d{2}-\d{2})_(\d+)$/.exec(key || '');
-        if (!eslesme || !Array.isArray(yerelOku(key))) continue;
-        const hafta = Number(eslesme[2]);
-        if (hafta >= 1 && hafta <= 12) donemler.push({ baslangic: eslesme[1], hafta });
-    }
-    return donemler.sort((a, b) => b.baslangic.localeCompare(a.baslangic))[0] || null;
-}
-
 async function marketTakvimiKaydet() {
-    const { hafta, baslangic } = marketParametreleri();
-    await takvimKaydet("guzelel_market_takvim", "market_takvimler", baslangic, hafta, marketKayitVerisi());
-    if (typeof localStorage !== 'undefined') {
-        localStorage.setItem('guzelel_market_son_kayit', JSON.stringify({ baslangic: tarihAnahtar(baslangic), hafta }));
-    }
+    const { hafta, baslangic } = marketSonBaslangic && marketSonHafta
+        ? { hafta: marketSonHafta, baslangic: marketSonBaslangic } : marketParametreleri();
+    const veri = marketKayitVerisi();
+    const takvimBulutta = await takvimKaydet("guzelel_market_takvim", "market_takvimler", baslangic, hafta, veri);
+    const sonBulutta = await sonTakvimKaydet('guzelel_market_son_kayit', 'market_takvimler', baslangic, hafta, veri);
+    return takvimBulutta && sonBulutta;
 }
 
 async function marketDegisiklikleriKaydet() {
@@ -1829,9 +1883,10 @@ async function marketDegisiklikleriKaydet() {
         alert(`${tarihEtiketi(eksik.tarih)} günü boş vardiya var. İzinlileri benzinlik yedekleriyle kapatmadan kaydedemezsiniz.`);
         return;
     }
-    await marketTakvimiKaydet();
+    const bulutta = await marketTakvimiKaydet();
     marketDuzenlemeModunuKapat();
-    mesajGoster('marketKontrolMesaji', 'basarili', '✅ Değişiklikler onaylandı ve kaydedildi.');
+    mesajGoster('marketKontrolMesaji', bulutta && db ? 'basarili' : 'uyari',
+        bulutta && db ? '✅ Değişiklikler onaylandı ve kaydedildi.' : '⚠️ Çizelge bu tarayıcıya kaydedildi, ancak buluta kaydedilemedi.');
 }
 
 async function marketDegisiklikleriIptal() {
@@ -1847,7 +1902,9 @@ function olaylariBagla() {
     $('ekleBtn').addEventListener('click', personelEkle);
     $('izinEkleBtn').addEventListener('click', izinEkle);
     $('kuralEkleBtn').addEventListener('click', kuralEkle);
-    $('takvimOlusturBtn').addEventListener('click', () => takvimOlustur(true));
+    $('takvimOlusturBtn').addEventListener('click', () => {
+        if (!vardiyalarGuncel.length || confirm('Görüntülenen benzinlik çizelgesi yeniden oluşturulsun mu? Kaydetmediğiniz değişiklikler kaybolur.')) takvimOlustur(true);
+    });
     $('excelIndirBtn').addEventListener('click', excelIndir);
     $('whatsappBtn').addEventListener('click', whatsappPaylas);
     $('duzenleBtn').addEventListener('click', duzenlemeModunuAc);
@@ -1857,7 +1914,9 @@ function olaylariBagla() {
     $('sifirlaBtn').addEventListener('click', sifirlaTumDegisiklikler);
 
     $('marketEkleBtn').addEventListener('click', marketPersonelEkle);
-    $('marketTakvimOlusturBtn').addEventListener('click', () => marketTakvimOlustur('kullanici'));
+    $('marketTakvimOlusturBtn').addEventListener('click', () => {
+        if (!marketVardiyalarGuncel.length || confirm('Görüntülenen market çizelgesi yeniden oluşturulsun mu? Kaydetmediğiniz değişiklikler kaybolur.')) marketTakvimOlustur('kullanici');
+    });
     $('marketDuzenleBtn').addEventListener('click', marketDuzenlemeModunuAc);
     $('marketKaydetBtn').addEventListener('click', marketDegisiklikleriKaydet);
     $('marketIptalBtn').addEventListener('click', marketDegisiklikleriIptal);
@@ -1877,18 +1936,36 @@ async function baslat() {
     $('baslangicTarihi').value = tarihAnahtar(bugun());
     $('marketBaslangicTarihi').value = tarihAnahtar(bugun());
     await veriYukle();
-    const marketDonemi = marketKayitliDonem();
-    if (marketDonemi) {
-        $('marketBaslangicTarihi').value = marketDonemi.baslangic;
-        $('marketHaftaSayisi').value = marketDonemi.hafta;
+    let [benzinKaydi, marketKaydi] = await Promise.all([
+        sonTakvimOku('guzelel_benzinlik_son_kayit', 'takvimler'),
+        sonTakvimOku('guzelel_market_son_kayit', 'market_takvimler')
+    ]);
+    const benzinEskiKayit = !benzinKaydi;
+    const marketEskiKayit = !marketKaydi;
+    if (benzinEskiKayit) benzinKaydi = eskiTakvimDonemi('guzelel_takvim', 90);
+    if (marketEskiKayit) marketKaydi = eskiTakvimDonemi('guzelel_market_takvim', 12);
+    if (benzinKaydi?.baslangic && benzinKaydi?.adet >= 1 && benzinKaydi.adet <= 90) {
+        $('baslangicTarihi').value = benzinKaydi.baslangic;
+        $('gunSayisi').value = benzinKaydi.adet;
+    }
+    const marketHafta = marketKaydi?.adet || marketKaydi?.hafta;
+    if (marketKaydi?.baslangic && marketHafta >= 1 && marketHafta <= 12) {
+        $('marketBaslangicTarihi').value = marketKaydi.baslangic;
+        $('marketHaftaSayisi').value = marketHafta;
     }
     personelListesiniGoster();
     izinListesiniGoster();
     kuralListesiniGoster();
     marketPersonelListesiniGoster();
     // Önce market: ödünç verilen personel benzinlik dağılımında dikkate alınır
-    await marketTakvimOlustur();
-    await takvimOlustur();
+    await marketTakvimOlustur(false, marketKaydi?.veri || null, !!marketKaydi && marketKaydi.veri !== null);
+    await takvimOlustur(benzinKaydi?.veri === null, benzinKaydi?.veri || null, !!benzinKaydi && benzinKaydi.veri !== null);
+    if (benzinEskiKayit && benzinKaydi && vardiyalarGuncel.length) {
+        mesajGoster('kontrolMesaji', 'uyari', '⚠️ Eski kayıtlarda kaydetme sırası bulunmadığından başlangıcı en yeni dönem açıldı. Doğruysa Düzenle → Onayla ile son kayıt olarak kaydedin.');
+    }
+    if (marketEskiKayit && marketKaydi && marketVardiyalarGuncel.length) {
+        $('marketKontrolMesaji').innerHTML += `<div class="uyari">⚠️ Eski kayıtlarda kaydetme sırası bulunmadığından başlangıcı en yeni dönem açıldı. Doğruysa Düzenle → Onayla ile son kayıt olarak kaydedin.</div>`;
+    }
 }
 
 // Firebase modülü 'load' olayından önce yüklenir; yüklenemese bile yerel veriyle çalışılır.

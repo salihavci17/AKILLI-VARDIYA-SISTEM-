@@ -10,7 +10,9 @@ function uygulama() {
     const localStorage = {
         getItem: key => saved.get(key) || null,
         setItem: (key, value) => saved.set(key, value),
-        removeItem: key => saved.delete(key)
+        removeItem: key => saved.delete(key),
+        key: index => [...saved.keys()][index] || null,
+        get length() { return saved.size; }
     };
     const context = vm.createContext({
         document: {
@@ -232,4 +234,83 @@ test('onaylanan kayıt ara vardiyaları, haftalık izni ve yedekleri saklar', as
     assert.deepEqual(kayit[0].ekIzinliler, ['E3']);
     assert.deepEqual(kayit[0].izinli, ['E2', 'E3']);
     assert.deepEqual(kayit[0].yedek, []);
+    assert.equal(JSON.parse(context.saved.get('guzelel_benzinlik_son_kayit')).baslangic, '2026-11-19');
+});
+
+test('açılışta iki çizelgenin son onaylı hali ve dönemleri hafıza kapalı olsa da yüklenir', async () => {
+    const ilk = uygulama();
+    personelSayisi(ilk, 3, 0);
+    vm.runInContext(`
+        marketPersoneller = ['A','B','C'].map((isim, i) => ({isim, cinsiyet:'E', yetkinlik:'ikisi_de', izinGunu:i+1}));
+        const bt = new Date(2026, 9, 1), mt = new Date(2026, 8, 1);
+        vardiyalarGuncel = [{tarih:bt, gece:['E0'], sabah:['E1'], aksam:['E2'], araSabah:[], araAksam:[], haftalikIzinli:null, izinli:[]}];
+        sonBaslangic = bt; sonGunSayisi = 1;
+        marketVardiyalarGuncel = [{tarih:mt, tip:'normal', gece8:[marketPersoneller[2]], sabah8:[marketPersoneller[1]], aksam8:[marketPersoneller[0]], izinli:null}];
+        marketSonBaslangic = mt; marketSonHafta = 1;
+    `, ilk);
+    await vm.runInContext('degisiklikleriOnayla();', ilk);
+    await vm.runInContext('marketTakvimiKaydet()', ilk);
+    const ikinci = uygulama();
+    for (const [k, v] of ilk.saved) ikinci.saved.set(k, v);
+    vm.runInContext(`
+        $('hafizaKullan').value = 'hayir';
+        olaylariBagla = () => {};
+        vardiyaOlusturYeni = () => { throw new Error('Benzinlik çizelgesi yeniden oluşturuldu'); };
+        marketVardiyaOlustur = () => { throw new Error('Market çizelgesi yeniden oluşturuldu'); };
+    `, ikinci);
+    await vm.runInContext('baslat()', ikinci);
+    assert.equal(ikinci.elements.get('baslangicTarihi').value, '2026-10-01');
+    assert.equal(ikinci.elements.get('gunSayisi').value, 1);
+    assert.equal(ikinci.elements.get('marketBaslangicTarihi').value, '2026-09-01');
+    assert.equal(vm.runInContext('vardiyalarGuncel[0].gece[0]', ikinci), 'E0');
+    assert.equal(vm.runInContext('marketVardiyalarGuncel[0].gece8[0].isim', ikinci), 'C');
+});
+
+test('benzinlik verisi değişince çizelge otomatik yeniden oluşturulmaz', async () => {
+    const context = uygulama();
+    vm.runInContext(`
+        vardiyalarGuncel = [{tarih:new Date(2026, 10, 19), gece:['E0'], sabah:[], aksam:[]}];
+        takvimOlustur = () => { throw new Error('Çizelge yeniden oluşturulmamalı'); };
+    `, context);
+    await vm.runInContext('verisiDegisti()', context);
+    assert.equal(vm.runInContext('vardiyalarGuncel[0].gece[0]', context), 'E0');
+    assert.match(context.elements.get('kontrolMesaji').innerHTML, /Mevcut çizelge korundu/);
+});
+
+test('daha yeni bulut kaydı eski yerel kaydın yerine yüklenir', async () => {
+    const context = uygulama();
+    context.saved.set('guzelel_benzinlik_son_kayit', JSON.stringify({baslangic:'2026-01-01', adet:1, veri:[{gece:['eski']}], kaydedildi:1}));
+    context.remote = {baslangic:'2026-02-01', adet:1, veri:[{gece:['yeni']}], kaydedildi:2};
+    vm.runInContext(`
+        db = {};
+        doc = () => ({});
+        getDoc = async () => ({exists: () => true, data: () => ({data: remote})});
+    `, context);
+    const kayit = await vm.runInContext("sonTakvimOku('guzelel_benzinlik_son_kayit', 'takvimler')", context);
+    assert.equal(kayit.veri[0].gece[0], 'yeni');
+    assert.equal(JSON.parse(context.saved.get('guzelel_benzinlik_son_kayit')).baslangic, '2026-02-01');
+});
+
+test('kaydı bulunamayan son dönem için benzinlik çizelgesi sessizce yeniden üretilmez', async () => {
+    const context = uygulama();
+    context.saved.set('guzelel_benzinlik_son_kayit', JSON.stringify({baslangic:'2026-10-01', adet:1, kaydedildi:1}));
+    vm.runInContext(`
+        olaylariBagla = () => {};
+        vardiyaOlusturYeni = () => { throw new Error('Eksik kayıt yeniden oluşturulmamalı'); };
+    `, context);
+    await vm.runInContext('baslat()', context);
+    assert.match(context.elements.get('kontrolMesaji').innerHTML, /kayıt silinmedi/i);
+});
+
+test('açıkça sıfırlanan kayıt eski yerel kopyadan geri yüklenmez', async () => {
+    const context = uygulama();
+    const eski = [{tarih:'2026-10-01T00:00:00.000Z', gece:['ESKİ'], sabah:[], aksam:[]}];
+    context.saved.set('guzelel_takvim_2026-10-01_1', JSON.stringify(eski));
+    context.saved.set('guzelel_benzinlik_son_kayit', JSON.stringify({baslangic:'2026-10-01', adet:1, veri:null, kaydedildi:2}));
+    vm.runInContext(`
+        olaylariBagla = () => {};
+        vardiyaOlusturYeni = () => ({vardiyalar:[{tarih:new Date(2026, 9, 1), gece:['YENİ'], sabah:[], aksam:[]}], uyarilar:[]});
+    `, context);
+    await vm.runInContext('baslat()', context);
+    assert.equal(vm.runInContext('vardiyalarGuncel[0].gece[0]', context), 'YENİ');
 });

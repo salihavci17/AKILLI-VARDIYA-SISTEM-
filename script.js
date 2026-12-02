@@ -1225,6 +1225,19 @@ function marketOncekiVardiyalar(v) {
     return o;
 }
 
+function marketIzinliler(v) {
+    if (!v) return [];
+    if (Array.isArray(v.izinliler)) return v.izinliler.filter(Boolean);
+    return [v.izinli, ...(Array.isArray(v.ekIzinliler) ? v.ekIzinliler : [])].filter(Boolean);
+}
+
+function marketIzinlileriYaz(v, izinliler) {
+    const benzersiz = [...new Map(izinliler.filter(Boolean).map(p => [p.isim, p])).values()];
+    v.izinli = benzersiz[0] || null;
+    v.ekIzinliler = benzersiz.slice(1);
+    return v;
+}
+
 function marketKalici() { return marketPersoneller.filter(p => !p.gecici); }
 
 function marketOtomatikIzinGunu() {
@@ -1361,16 +1374,24 @@ function marketNormalize(kayit) {
     const sonuc = [];
     for (const v of kayit) {
         const tarih = new Date(v.tarih);
-        const izinli = v.izinli ? bul(v.izinli) : null;
-        if (v.izinli && !izinli) return null;
+        if (Number.isNaN(tarih.getTime())) return null;
+        const eskiIzinliler = Array.isArray(v.izinliler)
+            ? v.izinliler
+            : [...(v.izinli ? [v.izinli] : []), ...(v.ekIzinliler || [])];
+        const izinliler = eskiIzinliler.map(bul);
+        if (eskiIzinliler.some((p, i) => p && !izinliler[i])) return null;
+        const benzersizIzinliler = [...new Map(izinliler.filter(Boolean).map(p => [p.isim, p])).values()];
+        const izinli = benzersizIzinliler[0] || null;
+        const ekIzinliler = benzersizIzinliler.slice(1);
         if (v.tip === "izin_gunu") {
             const g = bul(v.gecePersonel), d = bul(v.gunduzPersonel);
-            if (!g || !d || !izinli) return null;
-            sonuc.push({ tarih, tip: "izin_gunu", gecePersonel: g, gunduzPersonel: d, izinli });
+            if ((v.gecePersonel && !g) || (v.gunduzPersonel && !d)) return null;
+            sonuc.push({ tarih, tip: "izin_gunu", gecePersonel: g, gunduzPersonel: d, izinli, ekIzinliler });
         } else if (v.tip === "normal") {
-            const a = [v.gece8?.[0], v.sabah8?.[0], v.aksam8?.[0]].map(bul);
-            if (a.some(x => !x)) return null;
-            sonuc.push({ tarih, tip: "normal", gece8: [a[0]], sabah8: [a[1]], aksam8: [a[2]], izinli });
+            const alan = ['gece8', 'sabah8', 'aksam8'].map(k => v[k]?.[0] || null);
+            const a = alan.map(bul);
+            if (alan.some((p, i) => p && !a[i])) return null;
+            sonuc.push({ tarih, tip: "normal", gece8: [a[0]], sabah8: [a[1]], aksam8: [a[2]], izinli, ekIzinliler });
         } else return null;
     }
     return sonuc;
@@ -1432,6 +1453,7 @@ async function marketKadroDegisinceYenile() {
 }
 
 function marketEtiket(p, gun, vardiya, saat) {
+    if (!p) return `<span class="market-personel-etiket market-bos-slot" data-gun="${gun}" data-vardiya="${vardiya}">⚠️ Boş vardiya<br><span class="saat-bilgisi">${saat}</span></span>`;
     const not = p.odunc ? ' 🔁<small>(ödünç)</small>' : p.gecici ? ' ⏱️<small>(geçici)</small>' : '';
     return `<span class="market-personel-etiket ${p.cinsiyet === 'E' ? 'erkek' : 'kadin'}" data-p="${esc(p.isim)}" data-gun="${gun}" data-vardiya="${vardiya}">${esc(p.isim)}${not}<br><span class="saat-bilgisi">${saat}</span></span>`;
 }
@@ -1455,7 +1477,11 @@ function marketTabloyuGoster(vardiyalar) {
             html += `<td class="market-gece">${marketEtiket(v.gecePersonel, i, 'gece12', '00:00-12:00')}</td>`;
             html += `<td class="market-gunduz" colspan="2">${marketEtiket(v.gunduzPersonel, i, 'gunduz12', '12:00-00:00')}</td>`;
         }
-        html += `<td style="background:#fdedec;" class="market-izinli-td">${v.izinli ? `<span class="market-izinli-etiket" data-gun="${i}" data-izinli="${esc(v.izinli.isim)}">📌 ${esc(v.izinli.isim)}</span>` : marketDuzenlemeModu ? `<button type="button" class="market-izinli-sec-btn" data-gun="${i}">➕ İzinli seç</button>` : '—'}${izinGunu ? `<br><button type="button" class="market-odunc-btn" data-gun="${i}">➕ Benzinlikten ödünç ekle</button>` : ''}</td></tr>`;
+        const izinliler = marketIzinliler(v);
+        const izinliHtml = izinliler.length
+            ? izinliler.map(p => `<span class="market-izinli-kayit"><span class="market-izinli-etiket" data-gun="${i}" data-izinli="${esc(p.isim)}">📌 ${esc(p.isim)}</span>${marketDuzenlemeModu ? `<button type="button" class="market-izinli-kaldir-btn" data-gun="${i}" data-izinli="${esc(p.isim)}" aria-label="${esc(p.isim)} iznini kaldır">✖</button>` : ''}</span>`).join('<br>')
+            : marketDuzenlemeModu ? '' : '—';
+        html += `<td style="background:#fdedec;" class="market-izinli-td">${izinliHtml}${marketDuzenlemeModu ? `<br><button type="button" class="market-izinli-sec-btn" data-gun="${i}">➕ İzinli seç / ekle</button>` : ''}${izinGunu ? `<br><button type="button" class="market-odunc-btn" data-gun="${i}">➕ Benzinlikten ödünç ekle</button>` : ''}</td></tr>`;
     });
     $('marketTabloAlan').innerHTML = `<div class="basarili" style="margin-bottom:10px">${esc(marketSaatOzeti(vardiyalar))}</div>` + html + `</tbody></table>`;
     document.querySelectorAll('.market-odunc-btn').forEach(btn => {
@@ -1479,6 +1505,12 @@ function marketTabloyuGoster(vardiyalar) {
     document.querySelectorAll('.market-izinli-sec-btn').forEach(btn => {
         btn.addEventListener('click', (e) => { e.stopPropagation(); marketIzinliSecimDropdown(btn); });
     });
+    document.querySelectorAll('.market-izinli-kaldir-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            marketIzinliDegistir(parseInt(btn.dataset.gun), null, btn.dataset.izinli);
+        });
+    });
 }
 
 // Verilen günün komşu günlerle saat bazlı dinlenme kontrolü; ihlal metni ya da null
@@ -1501,6 +1533,7 @@ function marketSaatOzeti(vardiyalar) {
         const alanlar = marketAlanlari(v);
         for (const [k, arr] of Object.entries(alanlar)) {
             for (const p of arr) {
+                if (!p) continue;
                 const ad = p.odunc ? `${p.isim} (ödünç)` : p.isim;
                 t[ad] = (t[ad] || 0) + vardiyaSuresi(k);
             }
@@ -1517,7 +1550,7 @@ function marketDegisti(mesaj) {
 
 function marketAlanlari(v) {
     return v.tip === "normal"
-        ? { gece8: v.gece8, sabah8: v.sabah8, aksam8: v.aksam8 }
+        ? { gece8: v.gece8 || [null], sabah8: v.sabah8 || [null], aksam8: v.aksam8 || [null] }
         : { gece12: [v.gecePersonel], gunduz12: [v.gunduzPersonel] };
 }
 
@@ -1525,9 +1558,11 @@ function marketGunDogrula(gun, v) {
     const onceki = marketOncekiVardiyalar(marketVardiyalarGuncel[gun - 1]);
     const yarin = marketOncekiVardiyalar(marketVardiyalarGuncel[gun + 1]);
     const isimler = new Set();
+    const izinliIsimleri = new Set(marketIzinliler(v).map(p => p.isim));
     for (const [slot, kisiler] of Object.entries(marketAlanlari(v))) {
         const p = kisiler[0];
-        if (!p || isimler.has(p.isim) || p.isim === v.izinli?.isim) return 'Bir personel aynı gün birden fazla yerde olamaz.';
+        if (!p) continue;
+        if (isimler.has(p.isim) || izinliIsimleri.has(p.isim)) return 'Bir personel aynı gün birden fazla yerde olamaz.';
         isimler.add(p.isim);
         if (p.gecici && !geciciMusait(p, v.tarih)) return `${p.isim} bu tarihte çalışmaya müsait değil.`;
         if (!marketYetkin(p, slot.startsWith('gece') ? 'gece' : 'gunduz')) return `${p.isim} bu vardiya için yetkin değil.`;
@@ -1548,27 +1583,65 @@ function marketSlotYaz(v, slot, kisi) {
     else v.gunduzPersonel = kisi;
 }
 
+function marketVardiyaYenidenKur(gun, izinliler, ekle = [], cikar = []) {
+    const v = marketVardiyalarGuncel[gun];
+    const onceki = marketOncekiVardiyalar(marketVardiyalarGuncel[gun - 1]);
+    const yarin = marketOncekiVardiyalar(marketVardiyalarGuncel[gun + 1]);
+    const yeniIzinliIsimleri = new Set(izinliler.map(p => p.isim));
+    const eskiIzinliIsimleri = new Set(marketIzinliler(v).map(p => p.isim));
+    const cikarIsimleri = new Set(cikar.map(p => p.isim));
+    const mevcutlar = Object.values(marketAlanlari(v)).flat().filter(Boolean);
+    const calisanlar = mevcutlar.filter(p => !p.odunc || !cikarIsimleri.has(p.isim))
+        .filter(p => !yeniIzinliIsimleri.has(p.isim));
+    for (const isim of eskiIzinliIsimleri) {
+        if (yeniIzinliIsimleri.has(isim) || calisanlar.some(p => p.isim === isim)) continue;
+        const geriDonen = marketPersoneller.find(p => p.isim === isim);
+        if (geriDonen) calisanlar.push(geriDonen);
+    }
+    const geciciler = marketPersoneller.filter(p => p.gecici && geciciMusait(p, v.tarih)
+        && !yeniIzinliIsimleri.has(p.isim) && !calisanlar.some(x => x.isim === p.isim));
+    while (calisanlar.length < 3 && geciciler.length) calisanlar.push(geciciler.shift());
+    calisanlar.push(...ekle.filter(p => !yeniIzinliIsimleri.has(p.isim)));
+    const benzersizCalisanlar = [...new Map(calisanlar.filter(p => !cikarIsimleri.has(p.isim))
+        .map(p => [p.isim, p])).values()];
+    const kisit = (p, slot) => dinlenmeYeterli(slot, yarin[p.isim])
+        && (!p.odunc || !benzinlikCakisma(p.isim, v.tarih, slot));
+    let yeni;
+    if (benzersizCalisanlar.length >= 2) {
+        yeni = marketGunuKur(v.tarih, benzersizCalisanlar, izinliler[0] || null, onceki, marketSayac(), kisit, true);
+    } else {
+        const p = benzersizCalisanlar[0] || null;
+        let gecePersonel = null, gunduzPersonel = null;
+        if (p) {
+            if (marketYetkin(p, 'gece') && dinlenmeYeterli(onceki[p.isim], 'gece12') && kisit(p, 'gece12')) gecePersonel = p;
+            else if (marketYetkin(p, 'gunduz') && dinlenmeYeterli(onceki[p.isim], 'gunduz12') && kisit(p, 'gunduz12')) gunduzPersonel = p;
+            else return null;
+        }
+        yeni = { tarih: v.tarih, tip: 'izin_gunu', gecePersonel, gunduzPersonel, izinli: izinliler[0] || null };
+    }
+    if (!yeni) return null;
+    marketIzinlileriYaz(yeni, izinliler);
+    return yeni;
+}
+
 function marketVardiyaKisiDegistir(gun, slot, kisi) {
     const v = marketVardiyalarGuncel[gun];
     const alanlar = marketAlanlari(v);
     const eski = alanlar[slot][0];
-    const digerSlot = Object.keys(alanlar).find(k => k !== slot && alanlar[k][0].isim === kisi.isim);
+    const digerSlot = Object.keys(alanlar).find(k => k !== slot && alanlar[k][0]?.isim === kisi.isim);
     const yeni = { ...v };
+    let izinliler = marketIzinliler(v);
     if (digerSlot) {
         marketSlotYaz(yeni, digerSlot, eski);
-    } else if (v.izinli?.isim === kisi.isim) {
-        if (v.tip === 'izin_gunu' && (eski.gecici || eski.odunc)) {
-            alert('İzinliyi kaldırmak için izinli hücresindeki menüyü kullanın.');
-            return;
-        }
-        if (eski.gecici || eski.odunc) yeni.izinli = null;
-        else yeni.izinli = eski;
-    } else if (!eski.gecici && !eski.odunc) {
-        if (v.izinli) { alert('Bu gün zaten bir izinli var. Önce izinliyi değiştirin.'); return; }
-        yeni.izinli = eski;
+    } else if (izinliler.some(p => p.isim === kisi.isim)) {
+        izinliler = izinliler.filter(p => p.isim !== kisi.isim);
+        if (eski && !eski.gecici && !eski.odunc) izinliler.push(eski);
+    } else if (eski && !eski.gecici && !eski.odunc) {
+        izinliler.push(eski);
     }
-    if (eski.odunc && !digerSlot && !confirm(`${eski.isim} ödünç vardiyasından çıkarılsın mı?`)) return;
+    if (eski?.odunc && !digerSlot && !confirm(`${eski.isim} ödünç vardiyasından çıkarılsın mı?`)) return;
     marketSlotYaz(yeni, slot, kisi);
+    marketIzinlileriYaz(yeni, izinliler);
     const hata = marketGunDogrula(gun, yeni);
     if (hata) { alert('Değişiklik yapılamadı: ' + hata); return; }
     marketVardiyalarGuncel[gun] = yeni;
@@ -1582,9 +1655,9 @@ function marketAcDropdown(span) {
     const v = marketVardiyalarGuncel[gun];
     const eski = marketAlanlari(v)[slot][0];
     const secenekler = [];
-    if (eski.odunc) secenekler.push({ metin: `↩ ${eski.isim} ödünç kaydını kaldır`, islem: () => marketOduncKaldir(gun) });
-    const adaylar = [...marketPersoneller, ...Object.values(marketAlanlari(v)).flat().filter(p => p.odunc)]
-        .filter(p => p.isim !== eski.isim && (!p.gecici || geciciMusait(p, v.tarih)));
+    if (eski?.odunc) secenekler.push({ metin: `↩ ${eski.isim} ödünç kaydını kaldır`, islem: () => marketOduncKaldir(gun, eski.isim) });
+    const adaylar = [...marketPersoneller, ...Object.values(marketAlanlari(v)).flat().filter(p => p?.odunc)]
+        .filter(p => p && p.isim !== eski?.isim && (!p.gecici || geciciMusait(p, v.tarih)));
     adaylar.forEach(p => secenekler.push({
         metin: `🔄 ${p.isim}${p.gecici ? ' (geçici)' : p.odunc ? ' (ödünç)' : ''}`,
         islem: () => marketVardiyaKisiDegistir(gun, slot, p)
@@ -1593,13 +1666,10 @@ function marketAcDropdown(span) {
 }
 
 // Ek personel eklenen günü, ek personel olmadan yeniden kurar
-function marketOduncKaldir(gun) {
+function marketOduncKaldir(gun, isim = null) {
     const v = marketVardiyalarGuncel[gun];
-    const onceki = marketOncekiVardiyalar(marketVardiyalarGuncel[gun - 1]);
-    const yarin = marketOncekiVardiyalar(marketVardiyalarGuncel[gun + 1]);
-    const calisanlar = Object.values(marketAlanlari(v)).flat().filter(p => !p.odunc);
-    const yeni = marketGunuKur(v.tarih, calisanlar, v.izinli, onceki, marketSayac(),
-        (p, slot) => dinlenmeYeterli(slot, yarin[p.isim]), true);
+    const cikar = Object.values(marketAlanlari(v)).flat().filter(p => p?.odunc && (!isim || p.isim === isim));
+    const yeni = marketVardiyaYenidenKur(gun, marketIzinliler(v), [], cikar);
     if (!yeni) { alert('Ödünç personel kaldırılamadı: kalan personel için komşu günlerle uyumlu vardiya bulunamadı.'); return; }
     marketVardiyalarGuncel[gun] = yeni;
     marketDegisti('✏️ Ödünç personel kaldırıldı. Onaylayın.');
@@ -1608,12 +1678,11 @@ function marketOduncKaldir(gun) {
 function marketOduncYerlesimi(gun, p) {
     const v = marketVardiyalarGuncel[gun];
     if (!benzinlikYedekMi(p.isim, v.tarih)) return null;
-    const onceki = marketOncekiVardiyalar(marketVardiyalarGuncel[gun - 1]);
-    const yarin = marketOncekiVardiyalar(marketVardiyalarGuncel[gun + 1]);
     const odunc = { isim: p.isim, cinsiyet: p.cinsiyet, yetkinlik: 'ikisi_de', odunc: true };
-    const kisit = (kisi, slot) => dinlenmeYeterli(slot, yarin[kisi.isim])
-        && (!kisi.odunc || !benzinlikCakisma(kisi.isim, v.tarih, slot));
-    return marketGunuKur(v.tarih, [v.gecePersonel, v.gunduzPersonel, odunc], v.izinli, onceki, marketSayac(), kisit, true);
+    if (Object.values(marketAlanlari(v)).flat().some(x => x?.isim === p.isim)) return null;
+    const yeni = marketVardiyaYenidenKur(gun, marketIzinliler(v), [odunc]);
+    if (!yeni || marketGunDogrula(gun, yeni)) return null;
+    return yeni;
 }
 
 // İzin günündeki 2 kişilik kadroya benzinlikten bir personel ekleyip 3 kişilik 8 saatlik düzene geçer
@@ -1643,30 +1712,29 @@ function marketOduncEkle(gun, p) {
 
 function marketIzinliSecimDropdown(el) {
     const gun = parseInt(el.dataset.gun);
-    const mevcut = marketVardiyalarGuncel[gun].izinli;
-    const secenekler = marketKalici().filter(p => p.isim !== mevcut?.isim).map(p => ({
+    const mevcutIsim = el.dataset.izinli || null;
+    const mevcutIzinliler = marketIzinliler(marketVardiyalarGuncel[gun]);
+    const secenekler = marketKalici().filter(p => p.isim !== mevcutIsim
+        && !mevcutIzinliler.some(i => i.isim === p.isim)).map(p => ({
         metin: `📌 ${p.isim} (izinli yap)`,
-        islem: () => marketIzinliDegistir(gun, p.isim)
+        islem: () => marketIzinliDegistir(gun, p.isim, mevcutIsim)
     }));
-    if (mevcut) secenekler.push({ metin: '❌ İzinliyi kaldır', islem: () => marketIzinliDegistir(gun, null) });
+    if (mevcutIsim) secenekler.push({
+        metin: '❌ Bu izinliyi kaldır',
+        islem: () => marketIzinliDegistir(gun, null, mevcutIsim)
+    });
     menuAc(el, secenekler, 'market-personel-dropdown');
 }
 
-function marketIzinliDegistir(gun, yeniIzinliIsim) {
-    const onceki = marketOncekiVardiyalar(marketVardiyalarGuncel[gun - 1]);
-    const yarin = marketOncekiVardiyalar(marketVardiyalarGuncel[gun + 1]);
+function marketIzinliDegistir(gun, yeniIzinliIsim, eskiIzinliIsim = undefined) {
     const v = marketVardiyalarGuncel[gun];
     const izinli = yeniIzinliIsim ? marketKalici().find(p => p.isim === yeniIzinliIsim) : null;
     if (yeniIzinliIsim && !izinli) { alert('Seçilen kalıcı personel bulunamadı.'); return; }
-    const ekPersonel = Object.values(marketAlanlari(v)).flat().filter(p => p.odunc || p.gecici);
-    if (!izinli && ekPersonel.length && !confirm('İzinli kaldırılınca o günün geçici veya ödünç personeli vardiyadan çıkarılacak. Devam edilsin mi?')) return;
-    const sayac = marketSayac();
-    const calisanlar = izinli && ekPersonel.length
-        ? [...marketKalici().filter(p => p.isim !== yeniIzinliIsim), ekPersonel[0]]
-        : marketGunCalisanlari(v.tarih, yeniIzinliIsim, sayac);
-    const kisit = (p, slot) => dinlenmeYeterli(slot, yarin[p.isim])
-        && (!p.odunc || !benzinlikCakisma(p.isim, v.tarih, slot));
-    const yeni = marketGunuKur(v.tarih, calisanlar, izinli, onceki, sayac, kisit, true);
+    const oncekiler = marketIzinliler(v);
+    const hedefIsim = eskiIzinliIsim === undefined ? v.izinli?.isim || null : eskiIzinliIsim;
+    let izinliler = oncekiler.filter(p => p.isim !== hedefIsim);
+    if (izinli && !izinliler.some(p => p.isim === izinli.isim)) izinliler.push(izinli);
+    const yeni = marketVardiyaYenidenKur(gun, izinliler);
     const hata = yeni ? marketGunDogrula(gun, yeni) : 'Yetkinlik ve dinlenme koşullarına uygun vardiya bulunamadı.';
     if (hata) { alert('İzinli değiştirilemedi: ' + hata); return; }
     marketVardiyalarGuncel[gun] = yeni;
@@ -1728,16 +1796,39 @@ function marketDuzenlemeModunuKapat() {
 
 function marketKayitVerisi() {
     return marketVardiyalarGuncel.map(v => v.tip === "normal"
-        ? { tip: "normal", tarih: v.tarih.toISOString(), gece8: v.gece8, sabah8: v.sabah8, aksam8: v.aksam8, izinli: v.izinli }
-        : { tip: "izin_gunu", tarih: v.tarih.toISOString(), gecePersonel: v.gecePersonel, gunduzPersonel: v.gunduzPersonel, izinli: v.izinli });
+        ? { tip: "normal", tarih: v.tarih.toISOString(), gece8: v.gece8, sabah8: v.sabah8, aksam8: v.aksam8, izinli: v.izinli, ekIzinliler: v.ekIzinliler || [] }
+        : { tip: "izin_gunu", tarih: v.tarih.toISOString(), gecePersonel: v.gecePersonel, gunduzPersonel: v.gunduzPersonel, izinli: v.izinli, ekIzinliler: v.ekIzinliler || [] });
+}
+
+function marketKayitliDonem() {
+    const son = yerelOku('guzelel_market_son_kayit');
+    if (son?.baslangic && Number.isInteger(son.hafta) && son.hafta >= 1 && son.hafta <= 12) return son;
+    if (typeof localStorage === 'undefined') return null;
+    const donemler = [];
+    for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        const eslesme = /^guzelel_market_takvim_(\d{4}-\d{2}-\d{2})_(\d+)$/.exec(key || '');
+        if (!eslesme || !Array.isArray(yerelOku(key))) continue;
+        const hafta = Number(eslesme[2]);
+        if (hafta >= 1 && hafta <= 12) donemler.push({ baslangic: eslesme[1], hafta });
+    }
+    return donemler.sort((a, b) => b.baslangic.localeCompare(a.baslangic))[0] || null;
 }
 
 async function marketTakvimiKaydet() {
     const { hafta, baslangic } = marketParametreleri();
     await takvimKaydet("guzelel_market_takvim", "market_takvimler", baslangic, hafta, marketKayitVerisi());
+    if (typeof localStorage !== 'undefined') {
+        localStorage.setItem('guzelel_market_son_kayit', JSON.stringify({ baslangic: tarihAnahtar(baslangic), hafta }));
+    }
 }
 
 async function marketDegisiklikleriKaydet() {
+    const eksik = marketVardiyalarGuncel.find(v => Object.values(marketAlanlari(v)).some(kisiler => !kisiler[0]));
+    if (eksik) {
+        alert(`${tarihEtiketi(eksik.tarih)} günü boş vardiya var. İzinlileri benzinlik yedekleriyle kapatmadan kaydedemezsiniz.`);
+        return;
+    }
     await marketTakvimiKaydet();
     marketDuzenlemeModunuKapat();
     mesajGoster('marketKontrolMesaji', 'basarili', '✅ Değişiklikler onaylandı ve kaydedildi.');
@@ -1786,6 +1877,11 @@ async function baslat() {
     $('baslangicTarihi').value = tarihAnahtar(bugun());
     $('marketBaslangicTarihi').value = tarihAnahtar(bugun());
     await veriYukle();
+    const marketDonemi = marketKayitliDonem();
+    if (marketDonemi) {
+        $('marketBaslangicTarihi').value = marketDonemi.baslangic;
+        $('marketHaftaSayisi').value = marketDonemi.hafta;
+    }
     personelListesiniGoster();
     izinListesiniGoster();
     kuralListesiniGoster();

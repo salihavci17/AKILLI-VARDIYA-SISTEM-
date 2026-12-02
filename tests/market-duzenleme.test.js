@@ -61,7 +61,7 @@ test('eksik vardiya, yedekle tamamlanmadan kaydedilmez', async () => {
     assert.match(mesajlar.at(-1), /boş vardiya var/);
 });
 
-test('son kayıtlı market dönemi yeniden açılışta bulunur', () => {
+test('eski kayıtlı market dönemi başlangıç tarihiyle bulunur', () => {
     const { context } = uygulama();
     const values = new Map();
     context.localStorage = {
@@ -70,9 +70,9 @@ test('son kayıtlı market dönemi yeniden açılışta bulunur', () => {
         get length() { return values.size; },
         key: index => [...values.keys()][index] || null
     };
-    vm.runInContext("localStorage.setItem('guzelel_market_son_kayit', JSON.stringify({baslangic:'2026-10-12', hafta:3}))", context);
-    assert.equal(vm.runInContext('marketKayitliDonem().baslangic', context), '2026-10-12');
-    assert.equal(vm.runInContext('marketKayitliDonem().hafta', context), 3);
+    vm.runInContext("localStorage.setItem('guzelel_market_takvim_2026-10-12_3', JSON.stringify([{tip:'normal'}]))", context);
+    assert.equal(vm.runInContext("eskiTakvimDonemi('guzelel_market_takvim', 12).baslangic", context), '2026-10-12');
+    assert.equal(vm.runInContext("eskiTakvimDonemi('guzelel_market_takvim', 12).adet", context), 3);
 });
 
 test('vardiyadaki kişi, diğer vardiyadaki veya izinli personelle değiştirilebilir', () => {
@@ -136,6 +136,34 @@ test('kaydedilmiş manuel çizelge, atanmamış geçici personel yüzünden değ
     assert.equal(vm.runInContext('marketVardiyalarGuncel[0].tip', context), 'izin_gunu');
 });
 
+test('kadrodan silinmiş personel içeren kayıtlı çizelge korunur ve uyarı gösterilir', async () => {
+    const { context, elemanlar } = uygulama();
+    vm.runInContext(`
+        const kayit = marketKayitVerisi();
+        marketPersoneller = marketPersoneller.filter(p => p.isim !== 'A');
+        marketParametreleri = () => ({hafta:1, baslangic:tarih});
+        takvimOku = async () => kayit;
+        marketVardiyaOlustur = () => { throw new Error('Çizelge yeniden oluşturulmamalı'); };
+    `, context);
+    await vm.runInContext('marketTakvimOlustur()', context);
+    assert.equal(vm.runInContext('marketVardiyalarGuncel[0].gece8[0].isim', context), 'A');
+    assert.match(elemanlar.get('marketKontrolMesaji').innerHTML, /listeden silinen personel/);
+});
+
+test('market çizelgesi giriş alanları değiştirilse bile görüntülenen dönemine kaydedilir', async () => {
+    const { context } = uygulama();
+    const values = new Map();
+    context.localStorage = { getItem: key => values.get(key) || null, setItem: (key, value) => values.set(key, value) };
+    vm.runInContext(`
+        marketSonBaslangic = tarih; marketSonHafta = 1;
+        $('marketBaslangicTarihi').value = '2027-01-01';
+        $('marketHaftaSayisi').value = '4';
+    `, context);
+    await vm.runInContext('marketTakvimiKaydet()', context);
+    assert.ok(values.has('guzelel_market_takvim_2026-11-18_1'));
+    assert.equal(JSON.parse(values.get('guzelel_market_son_kayit')).adet, 1);
+});
+
 test('izinli değiştirilirken mevcut ödünç personel korunur', () => {
     const { context } = uygulama();
     vm.runInContext(`
@@ -149,7 +177,7 @@ test('izinli değiştirilirken mevcut ödünç personel korunur', () => {
     assert.equal(vm.runInContext("Object.values(marketAlanlari(marketVardiyalarGuncel[0])).flat().filter(p => p.odunc).length", context), 1);
 });
 
-test('kadro ekleme onaylanmazsa düzenlenmiş çizelge ve personel korunur', async () => {
+test('kadro eklenince düzenlenmiş çizelge yeniden oluşturulmaz', async () => {
     const { context } = uygulama();
     vm.runInContext("marketIzinliDegistir(0, 'A')", context);
     for (const [id, value] of Object.entries({
@@ -158,8 +186,8 @@ test('kadro ekleme onaylanmazsa düzenlenmiş çizelge ve personel korunur', asy
     })) {
         vm.runInContext(`$( ${JSON.stringify(id)} )`, context).value = value;
     }
-    context.confirm = () => false;
+    vm.runInContext("veriKaydet = async () => {}; marketTakvimOlustur = () => { throw new Error('Çizelge yeniden oluşturulmamalı'); }", context);
     await vm.runInContext('marketPersonelEkle()', context);
-    assert.equal(vm.runInContext('marketPersoneller.length', context), 3);
+    assert.equal(vm.runInContext('marketPersoneller.length', context), 4);
     assert.equal(vm.runInContext('marketVardiyalarGuncel[0].izinli.isim', context), 'A');
 });

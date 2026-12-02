@@ -22,14 +22,18 @@ function uygulama() {
     vm.runInContext(`
         const kisi = (isim) => ({ isim, cinsiyet: 'E', yetkinlik: 'ikisi_de' });
         marketPersoneller = [kisi('A'), kisi('B'), kisi('C')];
-        personeller = [{ isim: 'D', cinsiyet: 'E', yetkinlik: 'hepsi' }];
+        personeller = [
+            { isim: 'D', cinsiyet: 'E', yetkinlik: 'hepsi' },
+            { isim: 'E', cinsiyet: 'E', yetkinlik: 'hepsi' }
+        ];
         const tarih = new Date(2026, 10, 18);
         marketVardiyalarGuncel = [{
             tarih, tip: 'izin_gunu', gecePersonel: marketPersoneller[0],
             gunduzPersonel: marketPersoneller[1], izinli: marketPersoneller[2]
         }];
         vardiyalarGuncel = [-1, 0, 1].map(n => ({
-            tarih: gunEkle(tarih, n), gece: [], sabah: [], aksam: [], izinli: ['D']
+            tarih: gunEkle(tarih, n), gece: [], araSabah: [], sabah: [], araAksam: [], aksam: [],
+            haftalikIzinli: 'E', ekIzinliler: [], yedek: ['D'], izinli: ['E']
         }));
     `, context);
     return { context, mesajlar, elemanlar };
@@ -48,6 +52,25 @@ test('ödünç personel uygun yerleşime atanır ve kayıtlı çizelgeden yenide
     assert.equal(vm.runInContext('Object.values(marketAlanlari(marketVardiyalarGuncel[0])).flat().filter(p => p.odunc).length', context), 1);
     assert.equal(vm.runInContext('marketNormalize(marketKayitVerisi())[0].tip', context), 'normal');
     assert.equal(vm.runInContext('Object.keys(marketOduncHaritasi(marketVardiyalarGuncel[0].tarih))[0]', context), 'D');
+});
+
+test('market ödünç menüsü yalnız o gün benzinlikte yedek görünenleri sunar', () => {
+    const { context } = uygulama();
+    vm.runInContext(`
+        personeller = [
+            { isim: 'FUAT', cinsiyet: 'E', yetkinlik: 'hepsi' },
+            { isim: 'ÖZLEM', cinsiyet: 'K', yetkinlik: 'hepsi' }
+        ];
+        vardiyalarGuncel[1].haftalikIzinli = 'FUAT';
+        vardiyalarGuncel[1].izinli = ['FUAT'];
+        vardiyalarGuncel[1].yedek = ['ÖZLEM'];
+        menuAc = (anchor, secenekler) => { sonMenu = secenekler; };
+        marketOduncEkleDropdown({ dataset: { gun: '0' } });
+    `, context);
+
+    assert.equal(vm.runInContext('sonMenu.map(x => x.metin).join("|")', context), '➕ ÖZLEM (benzinlik)');
+    vm.runInContext('marketOduncEkle(0, personelBul("FUAT"))', context);
+    assert.equal(vm.runInContext('marketVardiyalarGuncel[0].tip', context), 'izin_gunu');
 });
 
 test('benzinlikte aynı gün çalışan veya komşu vardiyaya göre dinlenemeyen personel atanmaz', () => {

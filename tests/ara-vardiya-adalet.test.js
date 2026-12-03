@@ -488,7 +488,7 @@ test('joint backup plans rotate through selected market-capable petrol staff', (
     assert.ok(planlar.every(plan => Object.values(plan).every(isim => /^E[0-3]$/.test(isim))));
 });
 
-test('joint generation retries with another selected backup when the first cannot fill that day', async () => {
+test('joint generation assigns market loans before petrol shifts and preserves rest', async () => {
     const context = uygulama();
     const alerts = [];
     context.alert = message => alerts.push(message);
@@ -509,25 +509,52 @@ test('joint generation retries with another selected backup when the first canno
         $('hafizaKullan').value = 'hayir';
         $('marketBaslangicTarihi').value = '2026-12-07';
         $('marketHaftaSayisi').value = '1';
-        vardiyaOlusturYeni = ((uret) => (...args) => uret(...args, 1))(vardiyaOlusturYeni);
+        const vardiyaUretici = vardiyaOlusturYeni;
+        vardiyaOlusturYeni = (gunSayisi, baslangic, hafiza) =>
+            vardiyaUretici(gunSayisi, baslangic, hafiza, 1);
         takvimiGoster = () => {};
         marketTabloyuGoster = () => {};
-        const adaylariBul = marketOduncAdaylari;
-        marketOduncAdaylari = gun => {
-            const adaylar = adaylariBul(gun);
-            return tarihAnahtar(marketVardiyalarGuncel[gun].tarih) === '2026-12-08'
-                ? adaylar.filter(aday => aday.p.isim === 'E1') : adaylar;
-        };
+        let marketAtamalariOncedenHazir = false;
+        vardiyaOlusturYeni = ((uret) => (...args) => {
+            marketAtamalariOncedenHazir = marketVardiyalarGuncel.every(marketUcVardiyaTam)
+                && marketVardiyalarGuncel.some(v =>
+                    Object.values(marketAlanlari(v)).flat().some(p => p?.odunc));
+            return uret(...args);
+        })(vardiyaOlusturYeni);
+        window.marketAtamalariOncedenHazir = () => marketAtamalariOncedenHazir;
     `, context);
     await vm.runInContext('ortakTakvimOlustur()', context);
+    assert.equal(vm.runInContext('window.marketAtamalariOncedenHazir()', context), true);
     assert.ok(vm.runInContext(
         'marketVardiyalarGuncel.every(v => marketUcVardiyaTam(v))', context
     ));
     assert.ok(vm.runInContext(
-        "Object.values(marketAlanlari(marketVardiyalarGuncel[1])).flat().some(p => p?.isim === 'E1' && p.odunc)",
+        "Object.values(marketAlanlari(marketVardiyalarGuncel[2])).flat().some(p => p?.odunc)",
         context
-    ));
+    ), 'Wednesday December 9 should receive an eligible petrol-station loan');
     assert.equal(alerts.length, 0);
+    for (let gun = 0; gun < 7; gun++) {
+        const date = vm.runInContext(`marketVardiyalarGuncel[${gun}].tarih`, context);
+        const borrowed = vm.runInContext(`Object.values(marketAlanlari(marketVardiyalarGuncel[${gun}]))
+            .flat().find(p => p?.odunc)`, context);
+        if (!borrowed) continue;
+        for (const neighbor of [gun - 1, gun + 1]) {
+            if (neighbor < 0 || neighbor >= 7) continue;
+            const fuelShift = vm.runInContext(
+                `gundekiVardiya(vardiyalarGuncel[${neighbor}], ${JSON.stringify(borrowed.isim)})`,
+                context
+            );
+            if (!fuelShift) continue;
+            const marketShift = vm.runInContext(
+                `marketOncekiVardiyalar(marketVardiyalarGuncel[${gun}])[${JSON.stringify(borrowed.isim)}]`,
+                context
+            );
+            const allowed = neighbor < gun
+                ? vm.runInContext(`dinlenmeYeterli(${JSON.stringify(fuelShift)}, ${JSON.stringify(marketShift)})`, context)
+                : vm.runInContext(`dinlenmeYeterli(${JSON.stringify(marketShift)}, ${JSON.stringify(fuelShift)})`, context);
+            assert.equal(allowed, true, `${borrowed.isim} needs enough rest around ${date}`);
+        }
+    }
 });
 
 test('joint generation does not leave two-person market shifts when no eligible petrol backup exists', async () => {
@@ -553,7 +580,7 @@ test('joint generation does not leave two-person market shifts when no eligible 
         marketTabloyuGoster = () => {};
     `, context);
     await vm.runInContext('ortakTakvimOlustur()', context);
-    assert.match(alerts.at(-1), /İki kişilik vardiya oluşturulmadı/);
+    assert.match(alerts.at(-1), /İki kişilik market vardiyası oluşturulmadı/);
     assert.equal(vm.runInContext('vardiyalarGuncel[0].gece[0]', context), 'ESKİ');
     assert.equal(vm.runInContext('marketVardiyalarGuncel.length', context), 1);
 });

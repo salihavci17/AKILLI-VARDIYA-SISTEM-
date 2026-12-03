@@ -201,7 +201,7 @@ test('market dönemi oluşturulamazsa düzenleme ve kaydedilmemiş değişiklik 
 test('izinli değiştirilirken mevcut ödünç personel korunur', () => {
     const { context } = uygulama();
     vm.runInContext(`
-        personeller = [{isim:'D', cinsiyet:'E', yetkinlik:'hepsi'}];
+        personeller = [{isim:'D', cinsiyet:'E', yetkinlik:'hepsi', marketGorevli:true, marketYetkinlik:'ikisi_de'}];
         vardiyalarGuncel = [-1,0,1].map(n => ({tarih:gunEkle(tarih,n), gece:[], sabah:[], aksam:[]}));
         marketIzinliDegistir(0, 'A');
         marketOduncEkle(0, personeller[0]);

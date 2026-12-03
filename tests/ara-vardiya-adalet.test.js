@@ -488,14 +488,14 @@ test('joint backup plans rotate through selected market-capable petrol staff', (
     assert.ok(planlar.every(plan => Object.values(plan).every(isim => /^E[0-3]$/.test(isim))));
 });
 
-test('joint generation assigns market loans before petrol shifts and preserves rest', async () => {
+test('joint generation reuses the selected backup pool and preserves rest across all market leave days', async () => {
     const context = uygulama();
     const alerts = [];
     context.alert = message => alerts.push(message);
     context.confirm = () => true;
     personelSayisi(context, 12, 0);
     vm.runInContext(`
-        personeller.slice(0, 4).forEach(p => {
+        personeller.slice(0, 2).forEach(p => {
             p.marketGorevli = true;
             p.marketYetkinlik = 'ikisi_de';
         });
@@ -528,11 +528,23 @@ test('joint generation assigns market loans before petrol shifts and preserves r
     assert.ok(vm.runInContext(
         'marketVardiyalarGuncel.every(v => marketUcVardiyaTam(v))', context
     ));
+    const borclular = vm.runInContext(
+        'marketVardiyalarGuncel.flatMap(v => Object.values(marketAlanlari(v)).flat().filter(p => p?.odunc).map(p => p.isim))',
+        context
+    );
+    assert.equal(borclular.length, 3);
+    assert.equal(new Set(borclular).size, 2, 'the two selected people are reused across three rest days');
     assert.ok(vm.runInContext(
         "Object.values(marketAlanlari(marketVardiyalarGuncel[2])).flat().some(p => p?.odunc)",
         context
     ), 'Wednesday December 9 should receive an eligible petrol-station loan');
     assert.equal(alerts.length, 0);
+    for (const isim of borclular) {
+        assert.ok(vm.runInContext(
+            `ortakCalismaGunuSayisi(${JSON.stringify(isim)}, new Date(2026, 11, 7), new Date(2026, 11, 7)) <= 6`,
+            context
+        ));
+    }
     for (let gun = 0; gun < 7; gun++) {
         const date = vm.runInContext(`marketVardiyalarGuncel[${gun}].tarih`, context);
         const borrowed = vm.runInContext(`Object.values(marketAlanlari(marketVardiyalarGuncel[${gun}]))

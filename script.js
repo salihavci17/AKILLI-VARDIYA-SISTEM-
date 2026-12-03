@@ -1450,9 +1450,12 @@ function ortakHaftaVardiyaYapabilir(isim, tarih) {
     return ortakCalismaGunuSayisi(isim, tarih) + (zatenCalisiyor ? 0 : 1) <= 6;
 }
 
-function ortakOduncGunleriniOlustur(gunSayisi, baslangic) {
+function ortakOduncGunleriniOlustur(gunSayisi, baslangic, adaySirasi) {
     const adaylar = personeller.filter(p => p.marketGorevli
-        && !marketPersoneller.some(m => m.isim === p.isim));
+        && !marketPersoneller.some(m => m.isim === p.isim)
+        && (marketYetkin({ yetkinlik: p.marketYetkinlik || 'ikisi_de' }, 'gece')
+            || marketYetkin({ yetkinlik: p.marketYetkinlik || 'ikisi_de' }, 'gunduz')))
+        .sort((a, b) => adaySirasi.indexOf(a.isim) - adaySirasi.indexOf(b.isim));
     const siradaki = {};
     const plan = {};
     for (const v of marketVardiyalarGuncel) {
@@ -1468,6 +1471,46 @@ function ortakOduncGunleriniOlustur(gunSayisi, baslangic) {
         kullanilan.add(aday.isim);
     }
     return plan;
+}
+
+function ortakOduncPlanlariniOlustur(gunSayisi, baslangic) {
+    const adaylar = personeller.filter(p => p.marketGorevli
+        && !marketPersoneller.some(m => m.isim === p.isim)
+        && (marketYetkin({ yetkinlik: p.marketYetkinlik || 'ikisi_de' }, 'gece')
+            || marketYetkin({ yetkinlik: p.marketYetkinlik || 'ikisi_de' }, 'gunduz')))
+        .map(p => p.isim);
+    if (!adaylar.length) return [{}];
+
+    const siralamalar = [];
+    const siraAnahtarlari = new Set();
+    const siraEkle = (sira) => {
+        const anahtar = JSON.stringify(sira);
+        if (!siraAnahtarlari.has(anahtar) && siralamalar.length < 8) {
+            siraAnahtarlari.add(anahtar);
+            siralamalar.push(sira);
+        }
+    };
+    const tersAdaylar = adaylar.slice().reverse();
+    for (let baslangic = 0; baslangic < adaylar.length && siralamalar.length < 8; baslangic++) {
+        siraEkle([...adaylar.slice(baslangic), ...adaylar.slice(0, baslangic)]);
+        siraEkle([...tersAdaylar.slice(baslangic), ...tersAdaylar.slice(0, baslangic)]);
+    }
+    const permute = (sabit, kalan) => {
+        if (siralamalar.length >= 8) return;
+        if (!kalan.length) { siraEkle(sabit); return; }
+        for (let i = 0; i < kalan.length && siralamalar.length < 8; i++) {
+            permute([...sabit, kalan[i]], [...kalan.slice(0, i), ...kalan.slice(i + 1)]);
+        }
+    };
+    if (siralamalar.length < 8) permute([], adaylar);
+    const planlar = siralamalar.map(sira => ortakOduncGunleriniOlustur(gunSayisi, baslangic, sira));
+    const gorulen = new Set();
+    return planlar.filter(plan => {
+        const anahtar = JSON.stringify(plan);
+        if (gorulen.has(anahtar)) return false;
+        gorulen.add(anahtar);
+        return true;
+    });
 }
 
 function marketSayac() {
@@ -1504,10 +1547,89 @@ function marketIzinlileriYaz(v, izinliler) {
 
 function marketKalici() { return marketPersoneller.filter(p => !p.gecici); }
 
-function marketOtomatikIzinGunu() {
-    const kullanilan = new Set(marketKalici().map(p => p.izinGunu));
-    return [1, 2, 3, 4, 5, 6, 0].find(gun => !kullanilan.has(gun));
+function marketIzinTercihi(p) {
+    return Number.isInteger(p.izinTercihi) && p.izinTercihi >= 0 && p.izinTercihi <= 6
+        ? p.izinTercihi : null;
 }
+
+function marketIzinGunleriniUygula(izinGunleri = {}) {
+    marketKalici().forEach(p => {
+        if (Number.isInteger(izinGunleri[p.isim])) p.izinGunu = izinGunleri[p.isim];
+    });
+}
+
+function marketIzinDestekPuani(gun, haftaSayisi, baslangic) {
+    let puan = 0;
+    for (let i = 0; i < haftaSayisi * 7; i++) {
+        const tarih = gunEkle(baslangic, i);
+        if (tarih.getDay() !== gun) continue;
+        const gecici = marketPersoneller.some(p => geciciMusait(p, tarih) && !izinKontrol(p.isim, tarih));
+        const oduncAdayi = personeller.some(p => p.marketGorevli
+            && !marketPersoneller.some(m => m.isim === p.isim)
+            && !izinKontrol(p.isim, tarih)
+            && (marketYetkin(p, 'gece') || marketYetkin(p, 'gunduz')));
+        puan += gecici ? 100 : oduncAdayi ? 10 : 0;
+    }
+    return puan;
+}
+
+function marketIzinGunleriniSec(kalici, haftaSayisi, baslangic) {
+    const sonuc = {};
+    for (const p of kalici) {
+        const tercih = marketIzinTercihi(p);
+        if (tercih === null) continue;
+        if (Object.values(sonuc).includes(tercih)) {
+            return { hata: 'Kalıcı market personellerinin sabit izin günleri farklı olmalı.' };
+        }
+        sonuc[p.isim] = tercih;
+    }
+
+    const otomatikler = kalici.filter(p => marketIzinTercihi(p) === null);
+    const siralama = [1, 2, 3, 4, 5, 6, 0];
+    let enIyiPuan = -Infinity;
+    let enIyi = null;
+    const ata = (indeks, kullanilan, puan) => {
+        if (indeks === otomatikler.length) {
+            if (puan > enIyiPuan) {
+                enIyiPuan = puan;
+                enIyi = { ...sonuc };
+                return;
+            }
+            return;
+        }
+        const personel = otomatikler[indeks];
+        const adaylar = siralama.filter(gun => !kullanilan.has(gun))
+            .sort((a, b) => marketIzinDestekPuani(b, haftaSayisi, baslangic)
+                - marketIzinDestekPuani(a, haftaSayisi, baslangic)
+                || siralama.indexOf(a) - siralama.indexOf(b));
+        for (const gun of adaylar) {
+            sonuc[personel.isim] = gun;
+            kullanilan.add(gun);
+            ata(indeks + 1, kullanilan, puan + marketIzinDestekPuani(gun, haftaSayisi, baslangic));
+            kullanilan.delete(gun);
+            delete sonuc[personel.isim];
+        }
+    };
+    ata(0, new Set(Object.values(sonuc)), 0);
+    return { izinGunleri: enIyi || sonuc };
+}
+
+async function marketIzinTercihiGuncelle(indeks, deger) {
+    const personel = marketPersoneller[indeks];
+    if (!personel || personel.gecici) return;
+    const tercih = deger === 'otomatik' ? null : Number(deger);
+    if (tercih !== null && (!Number.isInteger(tercih) || tercih < 0 || tercih > 6)) return;
+    if (tercih !== null && marketKalici().some((p, i) => i !== indeks && marketIzinTercihi(p) === tercih)) {
+        alert('Başka bir kalıcı market personeli bu izin gününü sabitlemiş. Farklı gün seçin.');
+        marketPersonelListesiniGoster();
+        return;
+    }
+    personel.izinTercihi = tercih;
+    marketPersonelListesiniGoster();
+    await veriKaydet();
+    await marketKadroDegisinceYenile();
+}
+window.marketIzinTercihiGuncelle = marketIzinTercihiGuncelle;
 
 function geciciMusait(p, tarih) {
     const t = tarihAnahtar(tarih);
@@ -1602,16 +1724,15 @@ function marketVardiyaOlustur(haftaSayisi, baslangic) {
     if (kalici.length !== 3) {
         return { hata: `Market için tam 3 kalıcı personel gerekli! Mevcut: ${kalici.length}` };
     }
-    const gunler = kalici.map(p => p.izinGunu);
-    if (new Set(gunler).size !== gunler.length) {
-        return { hata: "Market personellerinin izin günleri farklı olmalı." };
-    }
+    const izinSecimi = marketIzinGunleriniSec(kalici, haftaSayisi, baslangic);
+    if (izinSecimi.hata) return izinSecimi;
+    const izinGunleri = izinSecimi.izinGunleri;
     const sayac = marketSayac();
     const vardiyalar = [];
     const haftaCalismaGunleri = {};
     for (let gun = 0; gun < haftaSayisi * 7; gun++) {
         const tarih = gunEkle(baslangic, gun);
-        const izinli = kalici.find(p => p.izinGunu === tarih.getDay()) || null;
+        const izinli = kalici.find(p => izinGunleri[p.isim] === tarih.getDay()) || null;
         const hafta = Math.floor(gun / 7);
         const haftaSayac = haftaCalismaGunleri[hafta] || (haftaCalismaGunleri[hafta] = {});
         const calisanlar = marketGunCalisanlari(tarih, izinli?.isim, sayac, haftaSayac);
@@ -1622,7 +1743,7 @@ function marketVardiyaOlustur(haftaSayisi, baslangic) {
             haftaSayac[isim] = (haftaSayac[isim] || 0) + 1;
         }
     }
-    return { vardiyalar };
+    return { vardiyalar, izinGunleri };
 }
 
 function marketParametreleri() {
@@ -1671,32 +1792,33 @@ async function ortakTakvimOlustur() {
     marketSonBaslangic = baslangic;
     marketSonHafta = hafta;
     const hafizaKullan = $('hafizaKullan').value === 'evet';
-    const ortakPlan = ortakOduncGunleriniOlustur(gunSayisi, baslangic);
+    const ortakPlanlar = ortakOduncPlanlariniOlustur(gunSayisi, baslangic);
     const denemeSayisi = Math.min(2, Math.max(1, Math.round(14 / gunSayisi)));
-    const benzinSonuc = vardiyaOlusturYeni(gunSayisi, baslangic, hafizaKullan, denemeSayisi, ortakPlan);
-    if (benzinSonuc.hata) {
-        marketVardiyalarGuncel = oncekiMarket;
-        marketSonBaslangic = marketSonTarih;
-        marketSonHafta = marketSonUzunluk;
-        marketTaslak = oncekiMarketTaslak;
-        $('marketBaslangicTarihi').value = oncekiMarketTarihi;
-        $('marketHaftaSayisi').value = oncekiMarketHaftasi;
-        alert(benzinSonuc.hata);
-        return;
+    let benzinSonuc = null;
+    let eksikUcuncu = null;
+    let ilkHata = null;
+    for (const ortakPlan of ortakPlanlar) {
+        marketVardiyalarGuncel = marketSonuc.vardiyalar.slice();
+        const adayBenzin = vardiyaOlusturYeni(gunSayisi, baslangic, hafizaKullan, denemeSayisi, ortakPlan);
+        if (adayBenzin.hata) {
+            ilkHata ||= adayBenzin.hata;
+            continue;
+        }
+        vardiyalarGuncel = adayBenzin.vardiyalar;
+        sonBaslangic = baslangic;
+        sonGunSayisi = gunSayisi;
+        marketVardiyalarGuncel.forEach((v, gun) => {
+            if (v.tip !== 'izin_gunu') return;
+            const aday = marketOduncAdaylari(gun)[0];
+            if (aday) marketVardiyalarGuncel[gun] = aday.vardiya;
+        });
+        eksikUcuncu = marketVardiyalarGuncel.find(v => !marketUcVardiyaTam(v)) || null;
+        if (!eksikUcuncu) {
+            benzinSonuc = adayBenzin;
+            break;
+        }
     }
-
-    vardiyalarGuncel = benzinSonuc.vardiyalar;
-    sonBaslangic = baslangic;
-    sonGunSayisi = gunSayisi;
-    marketVardiyalarGuncel.forEach((v, gun) => {
-        if (v.tip !== 'izin_gunu') return;
-        const aday = marketOduncAdaylari(gun)[0];
-        if (aday) marketVardiyalarGuncel[gun] = aday.vardiya;
-    });
-
-    const izinGunleri = marketVardiyalarGuncel.filter(v => marketIzinliler(v).length > 0).length;
-    const eksikUcuncu = marketVardiyalarGuncel.find(v => !marketUcVardiyaTam(v));
-    if (eksikUcuncu) {
+    if (!benzinSonuc && ilkHata && !eksikUcuncu) {
         marketVardiyalarGuncel = oncekiMarket;
         marketSonBaslangic = marketSonTarih;
         marketSonHafta = marketSonUzunluk;
@@ -1707,12 +1829,30 @@ async function ortakTakvimOlustur() {
         sonBaslangic = oncekiBenzinBaslangic;
         sonGunSayisi = oncekiBenzinGunSayisi;
         benzinTaslak = oncekiBenzinTaslak;
-        alert(`${tarihEtiketi(eksikUcuncu.tarih)} günü için market vardiyası 3 kişiye tamamlanamadı. İki kişilik vardiya oluşturulmadı. Benzinlik çizelgesinde bu gün için uygun yedek bulunduğunu, personelde "Market görevi" seçili olduğunu ve vardiya/dinlenme koşullarının uygun olduğunu kontrol edin.`);
+        alert(ilkHata);
+        return;
+    }
+    const izinGunleri = marketVardiyalarGuncel.filter(v => marketIzinliler(v).length > 0).length;
+    if (!benzinSonuc && eksikUcuncu) {
+        marketVardiyalarGuncel = oncekiMarket;
+        marketSonBaslangic = marketSonTarih;
+        marketSonHafta = marketSonUzunluk;
+        marketTaslak = oncekiMarketTaslak;
+        $('marketBaslangicTarihi').value = oncekiMarketTarihi;
+        $('marketHaftaSayisi').value = oncekiMarketHaftasi;
+        vardiyalarGuncel = oncekiBenzin;
+        sonBaslangic = oncekiBenzinBaslangic;
+        sonGunSayisi = oncekiBenzinGunSayisi;
+        benzinTaslak = oncekiBenzinTaslak;
+        alert(`${tarihEtiketi(eksikUcuncu.tarih)} günü için market vardiyası 3 kişiye tamamlanamadı. Seçtiğiniz markete uygun benzinlik personelleri alternatif yedek atamalarıyla denendi; ancak bu gün için benzinlikte yedek kalıp market vardiyası ve dinlenme koşullarına uyan bir atama bulunamadı. İki kişilik vardiya oluşturulmadı.`);
         return;
     }
 
     benzinTaslak = true;
     marketTaslak = true;
+    marketIzinGunleriniUygula(marketSonuc.izinGunleri);
+    marketPersonelListesiniGoster();
+    await veriKaydet();
     $('marketBaslangicTarihi').value = tarihAnahtar(baslangic);
     $('marketHaftaSayisi').value = hafta;
     takvimiGoster(vardiyalarGuncel, '✅ Benzinlik ve market birlikte oluşturuldu. Benzinlik personeli haftada en fazla 6 gün çalışacak şekilde planlandı.');
@@ -1806,11 +1946,17 @@ function marketPersonelListesiniGoster() {
         const yet = p.yetkinlik === 'ikisi_de' ? 'Gece+Gündüz' : p.yetkinlik === 'sadece_gece' ? 'Sadece Gece' : 'Sadece Gündüz';
         const ek = p.gecici
             ? `⏱️ Geçici: ${tarihCoz(p.baslangic).toLocaleDateString('tr-TR')} - ${tarihCoz(p.bitis).toLocaleDateString('tr-TR')}`
-            : `İzin: ${GUN_ADLARI[p.izinGunu]}`;
+            : marketIzinTercihi(p) !== null ? `Sabit izin: ${GUN_ADLARI[marketIzinTercihi(p)]}`
+                : Number.isInteger(p.izinGunu) ? `Son sistem seçimi: ${GUN_ADLARI[p.izinGunu]}` : 'İzin günü çizelge oluşturulurken seçilecek';
+        const izinTercihi = !p.gecici ? `<select aria-label="${esc(p.isim)} izin günü tercihi" onchange="marketIzinTercihiGuncelle(${idx}, this.value)">
+            <option value="otomatik"${marketIzinTercihi(p) === null ? ' selected' : ''}>Otomatik seç</option>
+            ${GUN_ADLARI.map((gun, i) => `<option value="${i}"${marketIzinTercihi(p) === i ? ' selected' : ''}>${gun}</option>`).join('')}
+        </select>` : '';
         return `
         <div class="personel-card ${p.cinsiyet === 'E' ? 'erkek' : 'kadin'}">
             ${p.cinsiyet === 'E' ? '👨' : '👩'} <strong>${esc(p.isim)}</strong>
             <span style="font-size:11px; background:#e2e8f0; padding:2px 8px; border-radius:20px;">${yet} | ${ek}</span>
+            ${izinTercihi}
             <button onclick="marketPersonelSil(${idx})">✖</button>
         </div>`;
     }).join('');
@@ -1828,10 +1974,16 @@ async function marketPersonelEkle() {
         Object.assign(kisi, { gecici: true, baslangic: bas, bitis: bit });
     } else {
         if (marketKalici().length >= 3) { alert("Kalıcı kadro en fazla 3 kişi olabilir. Ek ihtiyaç için geçici personel ekleyin."); return; }
-        kisi.izinGunu = marketOtomatikIzinGunu();
+        const tercih = $('marketYeniIzinGunu').value;
+        kisi.izinTercihi = tercih === 'otomatik' ? null : Number(tercih);
+        if (kisi.izinTercihi !== null && marketKalici().some(p => marketIzinTercihi(p) === kisi.izinTercihi)) {
+            alert('Başka bir kalıcı market personeli bu izin gününü sabitlemiş. Farklı gün seçin.');
+            return;
+        }
     }
     marketPersoneller.push(kisi);
     $('marketYeniIsim').value = '';
+    $('marketYeniIzinGunu').value = 'otomatik';
     marketPersonelListesiniGoster();
     await veriKaydet();
     await marketKadroDegisinceYenile();
@@ -2221,6 +2373,9 @@ async function marketTakvimOlustur(zorla = false, acilisKaydi = null, kayitBekle
     if (marketDuzenlemeModu) marketDuzenlemeModunuKapat();
     marketVardiyalarGuncel = sonuc.vardiyalar;
     marketSonBaslangic = baslangic; marketSonHafta = hafta;
+    marketIzinGunleriniUygula(sonuc.izinGunleri);
+    marketPersonelListesiniGoster();
+    await veriKaydet();
     marketTaslak = true;
     marketTabloyuGoster(marketVardiyalarGuncel);
     $('marketTabloWrapper').style.display = 'block';
@@ -2347,6 +2502,7 @@ function olaylariBagla() {
     $('marketKadro').addEventListener('change', function () {
         const gecici = this.value === 'gecici';
         $('marketGeciciAlan').style.display = gecici ? 'inline-flex' : 'none';
+        $('marketIzinTercihiAlan').style.display = gecici ? 'none' : 'inline-flex';
     });
     $('kuralTipi').addEventListener('change', function () {
         $('personelSecimDiv').style.display = this.value === 'personel' ? 'block' : 'none';

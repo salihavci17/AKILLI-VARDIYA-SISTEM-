@@ -452,12 +452,82 @@ test('joint generation assigns only eligible loans and caps each worker at six d
     assert.ok(lent.every(name => vm.runInContext(`personelBul(${JSON.stringify(name)}).marketGorevli`, context)));
     assert.ok(vm.runInContext('marketVardiyalarGuncel.every(v => marketUcVardiyaTam(v))', context));
     assert.ok(vm.runInContext('marketVardiyalarGuncel.filter(v => marketIzinliler(v).length).every(v => Object.values(marketAlanlari(v)).flat().some(p => p?.odunc || p?.gecici))', context));
+    assert.ok(vm.runInContext('new Set(marketKalici().map(p => p.izinGunu)).size === 3', context));
+    for (const name of vm.runInContext('marketKalici().map(p => p.isim)', context)) {
+        assert.equal(vm.runInContext(`marketVardiyalarGuncel.filter(v => marketIzinliler(v).some(p => p.isim === ${JSON.stringify(name)})).length`, context), 1);
+    }
     assert.ok(vm.runInContext('vardiyalarGuncel.every(v => gunlukDinlenmeDurumu(v).yedek.length >= 1)', context));
     for (const name of vm.runInContext(
         'personeller.concat(marketPersoneller).map(p => p.isim)', context
     )) {
         assert.ok(vm.runInContext(`ortakCalismaGunuSayisi(${JSON.stringify(name)}, new Date(2026, 10, 16), new Date(2026, 10, 16))`, context) <= 6);
     }
+});
+
+test('joint backup plans rotate through selected market-capable petrol staff', () => {
+    const context = uygulama();
+    personelSayisi(context, 12, 0);
+    vm.runInContext(`
+        personeller.slice(0, 4).forEach(p => {
+            p.marketGorevli = true;
+            p.marketYetkinlik = 'ikisi_de';
+        });
+        marketPersoneller = [
+            {isim:'M0', cinsiyet:'E', yetkinlik:'ikisi_de', izinTercihi:2},
+            {isim:'M1', cinsiyet:'E', yetkinlik:'ikisi_de', izinTercihi:3},
+            {isim:'M2', cinsiyet:'E', yetkinlik:'ikisi_de', izinTercihi:0}
+        ];
+        marketVardiyalarGuncel = marketVardiyaOlustur(1, new Date(2026, 11, 7)).vardiyalar;
+    `, context);
+    const planlar = vm.runInContext(
+        'ortakOduncPlanlariniOlustur(7, new Date(2026, 11, 7))', context
+    );
+    const saliAdaylari = new Set(planlar.map(plan => plan['2026-12-08']));
+    assert.ok(planlar.length > 1);
+    assert.deepEqual([...saliAdaylari].sort(), ['E0', 'E1', 'E2', 'E3']);
+    assert.ok(planlar.every(plan => Object.values(plan).every(isim => /^E[0-3]$/.test(isim))));
+});
+
+test('joint generation retries with another selected backup when the first cannot fill that day', async () => {
+    const context = uygulama();
+    const alerts = [];
+    context.alert = message => alerts.push(message);
+    context.confirm = () => true;
+    personelSayisi(context, 12, 0);
+    vm.runInContext(`
+        personeller.slice(0, 4).forEach(p => {
+            p.marketGorevli = true;
+            p.marketYetkinlik = 'ikisi_de';
+        });
+        marketPersoneller = [
+            {isim:'M0', cinsiyet:'E', yetkinlik:'ikisi_de', izinTercihi:2},
+            {isim:'M1', cinsiyet:'E', yetkinlik:'ikisi_de', izinTercihi:3},
+            {isim:'M2', cinsiyet:'E', yetkinlik:'ikisi_de', izinTercihi:0}
+        ];
+        $('baslangicTarihi').value = '2026-12-07';
+        $('gunSayisi').value = '7';
+        $('hafizaKullan').value = 'hayir';
+        $('marketBaslangicTarihi').value = '2026-12-07';
+        $('marketHaftaSayisi').value = '1';
+        vardiyaOlusturYeni = ((uret) => (...args) => uret(...args, 1))(vardiyaOlusturYeni);
+        takvimiGoster = () => {};
+        marketTabloyuGoster = () => {};
+        const adaylariBul = marketOduncAdaylari;
+        marketOduncAdaylari = gun => {
+            const adaylar = adaylariBul(gun);
+            return tarihAnahtar(marketVardiyalarGuncel[gun].tarih) === '2026-12-08'
+                ? adaylar.filter(aday => aday.p.isim === 'E1') : adaylar;
+        };
+    `, context);
+    await vm.runInContext('ortakTakvimOlustur()', context);
+    assert.ok(vm.runInContext(
+        'marketVardiyalarGuncel.every(v => marketUcVardiyaTam(v))', context
+    ));
+    assert.ok(vm.runInContext(
+        "Object.values(marketAlanlari(marketVardiyalarGuncel[1])).flat().some(p => p?.isim === 'E1' && p.odunc)",
+        context
+    ));
+    assert.equal(alerts.length, 0);
 });
 
 test('joint generation does not leave two-person market shifts when no eligible petrol backup exists', async () => {

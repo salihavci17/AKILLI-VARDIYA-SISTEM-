@@ -6,6 +6,7 @@ const path = require('node:path');
 
 const script = fs.readFileSync(path.join(__dirname, '..', 'script.js'), 'utf8');
 const styles = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8');
+const page = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
 
 function uygulama(contentHeight = 700, contentWidth = 1000) {
     let olcek;
@@ -48,8 +49,10 @@ test('print stylesheet places petrol station above market on one A4 landscape pa
 test('print hides borrowed and extra-leave labels but keeps the staff names', () => {
     assert.match(styles, /\.market-odunc-notu/);
     assert.match(styles, /\.ek-izinli-baslik/);
+    assert.match(styles, /\.yedek-aciklama/);
     assert.match(script, /class="market-odunc-notu">\(ödünç\)<\/small>/);
     assert.match(script, /class="ek-izinli-baslik">Ek izinli:/);
+    assert.doesNotMatch(page, /Başlangıç ve (hafta|gün) sayısını seçin/);
 });
 
 test('print scale is reduced only when both schedules exceed the one-page row target', () => {

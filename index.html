@@ -63,7 +63,6 @@
             <div class="form-field"><label>Başlangıç Tarihi</label><input type="date" id="marketBaslangicTarihi"></div>
             <div class="form-field"><label>Hafta Sayısı</label><input type="number" id="marketHaftaSayisi" value="4" min="1" max="12"></div>
         </div>
-        <p>Başlangıç ve hafta sayısını seçin. Farklı dönemlerde onaylanan çizelgeler ayrı saklanır; eski dönemi aynı tarih ve hafta sayısıyla açabilirsiniz.</p>
         <button id="marketTakvimOlusturBtn" class="btn-primary">🎯 SEÇİLEN DÖNEM İÇİN MARKET VARDİYASI OLUŞTUR</button>
         <button id="marketTakvimYukleBtn" class="btn-secondary">📂 Seçilen kayıtlı market dönemini aç</button>
         <div class="market-tablo-wrapper" id="marketTabloWrapper" style="display:none; margin-top:15px">
@@ -105,6 +104,7 @@
     </div>
 
     <div class="kart"><h2>👥 BENZİNLİK PERSONEL YÖNETİMİ</h2>
+        <p>Her personelin market görevi uygunluğunu ve vardiya yetkinliğini aşağıdaki listeden ayrı ayrı düzenleyebilirsiniz. Ortak vardiya oluşturma yalnızca market için işaretlenen benzinlik personelini kullanır.</p>
         <div class="form-row">
             <input type="text" id="yeniIsim" placeholder="Personel adı">
             <select id="yeniCinsiyet"><option value="E">Erkek</option><option value="K">Kadın</option></select>
@@ -129,7 +129,8 @@
             <div class="form-field"><label>Gün Sayısı</label><input type="number" id="gunSayisi" value="14" min="1" max="90"></div>
             <div class="form-field"><label>Hafızayı Kullan</label><select id="hafizaKullan"><option value="evet">Evet</option><option value="hayir">Hayır</option></select></div>
         </div>
-        <p>Başlangıç ve gün sayısını seçin. Farklı dönemlerde onaylanan çizelgeler ayrı saklanır; eski dönemi aynı tarih ve gün sayısıyla açabilirsiniz.</p>
+        <button id="ortakTakvimOlusturBtn" class="btn-primary">🤝 BENZİNLİK + MARKET VARDİYALARINI BİRLİKTE OLUŞTUR</button>
+        <p class="form-hint">Ortak oluşturma, benzinlikte 7 günlük tam haftalar kullanır; market dönemi buna göre ayarlanır. Her iki vardiyada da personel haftada en fazla 6 gün çalışır.</p>
         <button id="takvimOlusturBtn" class="btn-primary">🎯 SEÇİLEN DÖNEM İÇİN BENZİNLİK VARDİYASI OLUŞTUR</button>
         <button id="takvimYukleBtn" class="btn-secondary">📂 Seçilen kayıtlı benzinlik dönemini aç</button>
     </div>

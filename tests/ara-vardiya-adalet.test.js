@@ -378,3 +378,70 @@ test('bulut dönemi kontrol edilemezse yeni çizelge oluşturulmaz', async () =>
     await vm.runInContext('donemSec(false, true)', context);
     assert.match(alerts[0], /buluttan kontrol edilemedi/);
 });
+
+test('existing petrol staff can be updated for market eligibility and skill', async () => {
+    const context = uygulama();
+    personelSayisi(context, 1, 0);
+    vm.runInContext('personelListesiniGoster()', context);
+    assert.match(context.elements.get('personelListesi').innerHTML, /Market: Hayır/);
+    assert.match(context.elements.get('personelListesi').innerHTML, /Market: Gece\+Gündüz/);
+    await vm.runInContext(`
+        window.personelOzellikGuncelle(0, 'marketGorevli', 'evet');
+        window.personelOzellikGuncelle(0, 'marketYetkinlik', 'sadece_gece');
+    `, context);
+    assert.equal(vm.runInContext('personeller[0].marketGorevli', context), true);
+    assert.equal(vm.runInContext('personeller[0].marketYetkinlik', context), 'sadece_gece');
+    assert.equal(JSON.parse(context.saved.get('guzelel_personeller'))[0].marketGorevli, true);
+});
+
+test('joint generation assigns only eligible loans and caps each worker at six days per week', async () => {
+    const context = uygulama();
+    context.confirm = () => true;
+    personelSayisi(context, 12, 0);
+    vm.runInContext(`
+        personeller.forEach((p, i) => { p.marketGorevli = i < 3; p.marketYetkinlik = 'ikisi_de'; });
+        marketPersoneller = [
+            {isim:'M0', cinsiyet:'E', yetkinlik:'ikisi_de', izinGunu:1},
+            {isim:'M1', cinsiyet:'E', yetkinlik:'ikisi_de', izinGunu:2},
+            {isim:'M2', cinsiyet:'E', yetkinlik:'ikisi_de', izinGunu:3}
+        ];
+        $('baslangicTarihi').value = '2026-11-16';
+        $('gunSayisi').value = '7';
+        $('hafizaKullan').value = 'hayir';
+        $('marketBaslangicTarihi').value = '2026-11-16';
+        $('marketHaftaSayisi').value = '1';
+        vardiyaOlusturYeni = ((uret) => (...args) => uret(...args, 2))(vardiyaOlusturYeni);
+        takvimiGoster = () => {};
+        marketTabloyuGoster = () => {};
+    `, context);
+    await vm.runInContext('ortakTakvimOlustur()', context);
+    const market = vm.runInContext('marketVardiyalarGuncel', context);
+    const fuel = vm.runInContext('vardiyalarGuncel', context);
+    assert.equal(fuel.length, 7);
+    assert.equal(market.length, 7);
+    const lent = vm.runInContext(
+        'marketVardiyalarGuncel.flatMap(v => Object.values(marketAlanlari(v)).flat().filter(p => p?.odunc).map(p => p.isim))',
+        context
+    );
+    assert.ok(lent.length > 0);
+    assert.ok(lent.every(name => vm.runInContext(`personelBul(${JSON.stringify(name)}).marketGorevli`, context)));
+    for (const name of vm.runInContext(
+        'personeller.concat(marketPersoneller).map(p => p.isim)', context
+    )) {
+        assert.ok(vm.runInContext(`ortakCalismaGunuSayisi(${JSON.stringify(name)}, new Date(2026, 10, 16), new Date(2026, 10, 16))`, context) <= 6);
+    }
+});
+
+test('joint generation rejects partial weeks without changing current schedules', async () => {
+    const context = uygulama();
+    const alerts = [];
+    context.alert = message => alerts.push(message);
+    vm.runInContext(`
+        $('baslangicTarihi').value = '2026-11-16';
+        $('gunSayisi').value = '8';
+        vardiyalarGuncel = [{gece:['ESKİ']}];
+    `, context);
+    await vm.runInContext('ortakTakvimOlustur()', context);
+    assert.match(alerts[0], /7’nin katı/);
+    assert.equal(vm.runInContext('vardiyalarGuncel[0].gece[0]', context), 'ESKİ');
+});

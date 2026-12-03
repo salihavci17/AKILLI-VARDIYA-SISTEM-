@@ -55,6 +55,14 @@ test('print hides borrowed and extra-leave labels but keeps the staff names', ()
     assert.doesNotMatch(page, /Başlangıç ve (hafta|gün) sayısını seçin/);
 });
 
+test('print hides annual leave and uses readable, taller schedule rows', () => {
+    assert.match(script, /class="yillik-izin-td"/);
+    assert.match(styles, /\.vardiya-tablosu th:last-child, \.vardiya-tablosu td:last-child \{\s*display:\s*none !important;/);
+    assert.match(styles, /\.vardiya-tablosu, \.market-vardiya-tablosu \{\s*font-size:\s*10pt;/);
+    assert.match(styles, /\.vardiya-tablosu tbody tr, \.market-vardiya-tablosu tbody tr \{\s*height:\s*10\.5mm;/);
+    assert.match(styles, /font-size:\s*10pt !important;/);
+});
+
 test('only one period and one combined create/load action is exposed', () => {
     assert.equal((page.match(/id="[^"]*TakvimOlusturBtn"/g) || []).length, 1);
     assert.equal((page.match(/id="[^"]*TakvimYukleBtn"/g) || []).length, 1);

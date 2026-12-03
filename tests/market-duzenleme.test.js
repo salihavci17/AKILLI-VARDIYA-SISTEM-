@@ -128,6 +128,72 @@ test('yetkinlik ve sonraki gün dinlenme ihlali değişikliği engeller', () => 
     assert.equal(vm.runInContext('marketVardiyalarGuncel[0].aksam8[0].isim', context), 'C');
 });
 
+test('yeni haftanın ilk market vardiyası önceki pazar akşamındaki dinlenmeyi korur', () => {
+    const { context } = uygulama();
+    vm.runInContext(`
+        marketPersoneller.forEach((p, i) => p.izinTercihi = i + 1);
+        const oncekiPazar = new Date(2026, 11, 6);
+        marketVardiyalarGuncel = [{
+            tarih: oncekiPazar, tip: 'normal',
+            gece8: [marketPersoneller[0]],
+            sabah8: [marketPersoneller[1]],
+            aksam8: [marketPersoneller[2]],
+            izinli: null
+        }];
+        const sonuc = marketVardiyaOlustur(1, new Date(2026, 11, 7));
+        marketVardiyalarGuncel = sonuc.vardiyalar;
+    `, context);
+
+    assert.notEqual(
+        vm.runInContext("marketVardiyalarGuncel[0].gecePersonel.isim", context),
+        'C',
+        'Monday night must not go to the previous Sunday closer C'
+    );
+    assert.equal(
+        vm.runInContext(
+            "dinlenmeYeterli('aksam8', marketOncekiVardiyalar(marketVardiyalarGuncel[0]).C)",
+            context
+        ),
+        true
+    );
+});
+
+test('önceki haftanın tarayıcıya kaydedilmiş vardiyası yeni hafta planına dahil edilir', () => {
+    const { context } = uygulama();
+    const oncekiKayit = JSON.stringify([{
+        tarih: new Date(2026, 11, 6).toISOString(),
+        tip: 'normal',
+        gece8: [{ isim: 'A' }],
+        sabah8: [{ isim: 'B' }],
+        aksam8: [{ isim: 'C' }],
+        izinli: null
+    }]);
+    context.localStorage = {
+        length: 1,
+        key: indeks => indeks === 0 ? 'guzelel_market_takvim_2026-11-30_1' : null,
+        getItem: anahtar => anahtar === 'guzelel_market_takvim_2026-11-30_1' ? oncekiKayit : null
+    };
+    vm.runInContext(`
+        marketPersoneller.forEach((p, i) => p.izinTercihi = i + 1);
+        marketVardiyalarGuncel = [];
+        const sonuc = marketVardiyaOlustur(1, new Date(2026, 11, 7));
+        marketVardiyalarGuncel = sonuc.vardiyalar;
+    `, context);
+
+    assert.notEqual(
+        vm.runInContext("marketVardiyalarGuncel[0].gecePersonel.isim", context),
+        'C'
+    );
+    vm.runInContext(`
+        marketVardiyalarGuncel[0] = {
+            tarih: new Date(2026, 11, 7), tip: 'izin_gunu',
+            gecePersonel: marketPersoneller[2], gunduzPersonel: marketPersoneller[1],
+            izinli: marketPersoneller[0]
+        };
+    `, context);
+    assert.match(vm.runInContext('marketDinlenmeIhlali(0)', context), /C için 7 Aralık Pazartesi günü dinlenme 0 saat/);
+});
+
 test('iptal düzenlemeye başlamadan önce görülen çizelgeyi geri getirir', async () => {
     const { context } = uygulama();
     vm.runInContext("marketDuzenlemeModunuAc(); marketIzinliDegistir(0, 'A')", context);

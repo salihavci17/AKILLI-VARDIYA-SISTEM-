@@ -59,12 +59,8 @@
             <button id="marketEkleBtn" class="btn-secondary">➕ Ekle</button>
         </div>
         <div id="marketPersonelListesi" class="personel-container"></div>
-        <div class="form-row" style="margin-top:15px">
-            <div class="form-field"><label>Başlangıç Tarihi</label><input type="date" id="marketBaslangicTarihi"></div>
-            <div class="form-field"><label>Hafta Sayısı</label><input type="number" id="marketHaftaSayisi" value="4" min="1" max="12"></div>
-        </div>
-        <button id="marketTakvimOlusturBtn" class="btn-primary">🎯 SEÇİLEN DÖNEM İÇİN MARKET VARDİYASI OLUŞTUR</button>
-        <button id="marketTakvimYukleBtn" class="btn-secondary">📂 Seçilen kayıtlı market dönemini aç</button>
+        <input type="hidden" id="marketBaslangicTarihi">
+        <input type="hidden" id="marketHaftaSayisi" value="2">
         <div class="market-tablo-wrapper" id="marketTabloWrapper" style="display:none; margin-top:15px">
             <div class="toolbar"><span id="marketDurumText">📋 Market Vardiyası</span>
                 <div class="btn-group">
@@ -83,7 +79,8 @@
         <h2>⛽ BENZİNLİK VARDİYASI</h2>
         <div class="kurallar-grid">
             <div class="kural-item">✅ Kadınlar gece çalışmaz</div><div class="kural-item">✅ Max 2 kadın / vardiya</div>
-            <div class="kural-item">✅ Gece 2, sabah 3, akşam 3; kadın uygunluğu varsa 07:00–15:00 ve 15:00–23:00 ara vardiyaları</div><div class="kural-item">✅ Günde 1 haftalık izin; düzenleme modunda sınırsız ek izinli seçilebilir; yıllık izin ayrıca</div>
+            <div class="kural-item">✅ Gece 2, sabah 3, akşam 3; kadın uygunluğu varsa 07:00–15:00 ve 15:00–23:00 ara vardiyaları</div>
+            <div class="kural-item">✅ Günde 1–2 haftalık izin; şartlar uygunsa en az 1 benzinlik yedeği korunur; yıllık izin ayrıca</div>
             <div class="kural-item">✅ HAFIZALI</div><div class="kural-item">✅ Düzenlenebilir</div>
         </div>
         <p>Her iki çizelge de Onayla ile kaydedilir ve açılışta son kayıt yüklenir. Personel, izin veya kural değişiklikleri mevcut çizelgeyi otomatik değiştirmez; gerekirse düzenleyin veya yeniden oluşturun.</p>
@@ -126,13 +123,12 @@
     <div class="kart"><h2>📅 BENZİNLİK TAKVİM AYARLARI</h2>
         <div class="form-row">
             <div class="form-field"><label>Başlangıç</label><input type="date" id="baslangicTarihi"></div>
-            <div class="form-field"><label>Gün Sayısı</label><input type="number" id="gunSayisi" value="14" min="1" max="90"></div>
+            <div class="form-field"><label>Gün Sayısı (7’nin katı)</label><input type="number" id="gunSayisi" value="14" min="7" max="84" step="7"></div>
             <div class="form-field"><label>Hafızayı Kullan</label><select id="hafizaKullan"><option value="evet">Evet</option><option value="hayir">Hayır</option></select></div>
         </div>
+        <p class="form-hint">Tek dönem seçimi iki vardiyaya birlikte uygulanır. Gün sayısı 7’nin katı olmalıdır. Her iki vardiya birlikte planlanır; haftada en fazla 6 çalışma günü ve mümkün olduğunda en az bir yedek korunur.</p>
         <button id="ortakTakvimOlusturBtn" class="btn-primary">🤝 BENZİNLİK + MARKET VARDİYALARINI BİRLİKTE OLUŞTUR</button>
-        <p class="form-hint">Ortak oluşturma, benzinlikte 7 günlük tam haftalar kullanır; market dönemi buna göre ayarlanır. Her iki vardiyada da personel haftada en fazla 6 gün çalışır.</p>
-        <button id="takvimOlusturBtn" class="btn-primary">🎯 SEÇİLEN DÖNEM İÇİN BENZİNLİK VARDİYASI OLUŞTUR</button>
-        <button id="takvimYukleBtn" class="btn-secondary">📂 Seçilen kayıtlı benzinlik dönemini aç</button>
+        <button id="ortakTakvimYukleBtn" class="btn-secondary">📂 Seçilen dönemin iki vardiyasını birlikte aç</button>
     </div>
 
     <div class="kart" id="tabloKarti" style="display:none">

@@ -374,27 +374,38 @@ function gunlukBenzinCalisanlari(v) {
 }
 
 function haftalikIzinIsmi(v) {
-    return v.haftalikIzinli || (v.izinli || []).find(n => !izinKontrol(n, v.tarih));
+    return haftalikIzinIsimleri(v)[0] || null;
+}
+
+function haftalikIzinIsimleri(v) {
+    if (Array.isArray(v.haftalikIzinliler)) return [...new Set(v.haftalikIzinliler.filter(Boolean))];
+    const ilk = v.haftalikIzinli || (v.izinli || []).find(n => !izinKontrol(n, v.tarih));
+    return ilk ? [ilk] : [];
 }
 
 function ekIzinliIsimleri(v) {
-    if (Array.isArray(v.ekIzinliler)) return [...new Set(v.ekIzinliler)];
-    const haftalik = haftalikIzinIsmi(v);
-    return [...new Set((v.izinli || []).filter(n => n !== haftalik))];
+    const haftalik = new Set(haftalikIzinIsimleri(v));
+    if (Array.isArray(v.ekIzinliler)) return [...new Set(v.ekIzinliler.filter(n => !haftalik.has(n)))];
+    return [...new Set((v.izinli || []).filter(n => !haftalik.has(n)))];
 }
 
 function izinlileriGuncelle(v) {
-    v.haftalikIzinli = haftalikIzinIsmi(v) || null;
-    const ekIzinliler = ekIzinliIsimleri(v).filter(n => n !== v.haftalikIzinli);
+    const haftalikIzinliler = haftalikIzinIsimleri(v);
+    v.haftalikIzinliler = haftalikIzinliler;
+    v.haftalikIzinli = haftalikIzinliler[0] || null;
+    const ekIzinliler = ekIzinliIsimleri(v).filter(n => !haftalikIzinliler.includes(n));
     v.ekIzinliler = ekIzinliler;
-    v.izinli = [...new Set([v.haftalikIzinli, ...ekIzinliler].filter(Boolean))];
+    v.izinli = [...new Set([...haftalikIzinliler, ...ekIzinliler])];
 }
 
 function haftalikIzinGuncelle(v, tercih) {
     const tarih = new Date(v.tarih);
     const calisan = new Set(gunlukBenzinCalisanlari(v));
+    const haftalikIzinliler = haftalikIzinIsimleri(v);
     const ekIzinliler = ekIzinliIsimleri(v);
+    const digerHaftalikIzinliler = haftalikIzinliler.slice(1);
     const uygunlar = personeller.filter(p => !calisan.has(p.isim) && !ekIzinliler.includes(p.isim)
+        && !digerHaftalikIzinliler.includes(p.isim)
         && !izinKontrol(p.isim, tarih)
         && !marketCalismaHaritasi(tarih)[p.isim]);
     if (!uygunlar.length) return false;
@@ -404,13 +415,14 @@ function haftalikIzinGuncelle(v, tercih) {
     if (!haftalikIzinli) {
         const izinSayisi = Object.fromEntries(personeller.map(p => [p.isim, 0]));
         for (const gun of vardiyalarGuncel) {
-            const isim = gun.haftalikIzinli || (gun.izinli || [])[0];
-            if (isim in izinSayisi) izinSayisi[isim]++;
+            for (const isim of haftalikIzinIsimleri(gun)) {
+                if (isim in izinSayisi) izinSayisi[isim]++;
+            }
         }
         uygunlar.sort((a, b) => izinSayisi[a.isim] - izinSayisi[b.isim] || a.isim.localeCompare(b.isim, 'tr'));
         haftalikIzinli = uygunlar[0];
     }
-    v.haftalikIzinli = haftalikIzinli.isim;
+    v.haftalikIzinliler = [haftalikIzinli.isim, ...digerHaftalikIzinliler];
     izinlileriGuncelle(v);
     v.yedek = gunlukDinlenmeDurumu(v).yedek;
     return true;
@@ -437,8 +449,9 @@ function adaletOzeti(vardiyalar) {
                 if (v.haftasonu) d[n].haftaSonuSaat += saat;
             }
         }
-        const haftalikIzinli = v.haftalikIzinli || (v.izinli || [])[0];
-        if (d[haftalikIzinli]) d[haftalikIzinli].haftalikIzin++;
+        for (const isim of haftalikIzinIsimleri(v)) {
+            if (d[isim]) d[isim].haftalikIzin++;
+        }
     }
     const fark = (liste) => liste.length ? Math.max(...liste) - Math.min(...liste) : 0;
     const toplamFark = fark(personeller.map(p => d[p.isim].toplamSaat));
@@ -472,6 +485,7 @@ function vardiyaUret(gunAdet, baslangic, hafizaKullan, deneme, ortakPlan = {}) {
     const n = personeller.length;
     const calismaGunleri = {};
     const ortakHaftaYedekleri = {};
+    const haftalikIzinSayilari = {};
     for (const marketGun of marketVardiyalarGuncel) {
         const ofset = tarihSirasi(marketGun.tarih) - tarihSirasi(baslangic);
         if (ofset < 0 || ofset >= gunAdet) continue;
@@ -514,7 +528,7 @@ function vardiyaUret(gunAdet, baslangic, hafizaKullan, deneme, ortakPlan = {}) {
         const uygunPersoneller = personeller.filter(p => !izinKontrol(p.isim, tarih) && !marketBugun[p.isim]);
         const oduncAdayiMusait = oduncAdayi && uygunPersoneller.some(p => p.isim === oduncAdayi);
         const yedekIsmi = oduncAdayiMusait ? oduncAdayi : null;
-        const enFazlaVardiya = uygunPersoneller.length - 1 - (yedekIsmi ? 1 : 0);
+        const enFazlaVardiya = uygunPersoneller.length - (yedekIsmi ? 4 : 3);
         const slotSecenekleri = anaSlotSecenekleri.flatMap(ana => araSlotSecenekleri
             .filter(ara => ana.length + ara.length <= enFazlaVardiya)
             .map(ara => ({ anaSayisi: ana.length, araSayisi: ara.length, slotlar: [...ana, ...ara] })))
@@ -592,21 +606,39 @@ function vardiyaUret(gunAdet, baslangic, hafizaKullan, deneme, ortakPlan = {}) {
             || sayac[b.isim].toplamSaat - sayac[a.isim].toplamSaat
             || a.isim.localeCompare(b.isim, 'tr'));
         const izinAdaylari = yedekIsmi ? calisabilirler.filter(p => p.isim !== yedekIsmi) : calisabilirler;
-        const haftalikIzinli = izinAdaylari.shift();
+        const buHaftaIzinSayisi = haftalikIzinSayilari[hafta] || (haftalikIzinSayilari[hafta] = {});
+        const anaIzinAdaylari = izinAdaylari.filter(p => !buHaftaIzinSayisi[p.isim]);
+        const haftalikIzinli = (anaIzinAdaylari.length ? anaIzinAdaylari : izinAdaylari).shift();
         if (!haftalikIzinli) {
             return { hata: `${tarih.toLocaleDateString('tr-TR')} için haftalık izin verecek uygun personel kalmadı.` };
         }
         sayac[haftalikIzinli.isim].haftalikIzin++;
-        const yedek = [...izinAdaylari, ...calisabilirler.filter(p => p.isim === yedekIsmi)].map(p => p.isim);
+        buHaftaIzinSayisi[haftalikIzinli.isim] = (buHaftaIzinSayisi[haftalikIzinli.isim] || 0) + 1;
+        const kalanIzinAdaylari = calisabilirler.filter(p => p.isim !== haftalikIzinli.isim
+            && p.isim !== yedekIsmi && !buHaftaIzinSayisi[p.isim]);
+        const yedekIcinAyrilanKisiHaric = calisabilirler.filter(p => p.isim !== yedekIsmi).length;
+        const ikinciIzinli = yedekIcinAyrilanKisiHaric >= 3 && kalanIzinAdaylari.length
+            ? kalanIzinAdaylari[0] : null;
+        if (ikinciIzinli) {
+            sayac[ikinciIzinli.isim].haftalikIzin++;
+            buHaftaIzinSayisi[ikinciIzinli.isim] = (buHaftaIzinSayisi[ikinciIzinli.isim] || 0) + 1;
+        }
+        const haftalikIzinliler = [haftalikIzinli.isim, ...(ikinciIzinli ? [ikinciIzinli.isim] : [])];
+        const yedekler = calisabilirler.filter(p => !haftalikIzinliler.includes(p.isim));
+        if (yedekler.filter(p => p.isim !== yedekIsmi).length < 1) {
+            return { hata: `${tarih.toLocaleDateString('tr-TR')} için en az bir benzinlik yedeği korunamıyor.` };
+        }
+        const yedek = yedekler.map(p => p.isim);
         onceki = yeniOnceki;
 
         vardiyalar.push({
             tarih,
             ...atama,
             haftalikIzinli: haftalikIzinli.isim,
+            haftalikIzinliler,
             ekIzinliler: [],
             yedek,
-            izinli: [haftalikIzinli.isim],
+            izinli: haftalikIzinliler,
             haftasonu
         });
         personeller.forEach(p => sayac[p.isim].gunluk.push(yeniOnceki[p.isim] ? vardiyaSuresi(yeniOnceki[p.isim]) : 0));
@@ -712,15 +744,16 @@ function gorunenIzinliler(v) {
 
 function gunlukDinlenmeDurumu(v) {
     const t = new Date(v.tarih);
-    const haftalik = haftalikIzinIsmi(v);
-    const ekIzinliler = ekIzinliIsimleri(v).filter(n => n !== haftalik && !izinKontrol(n, t));
+    const haftalikIzinliler = haftalikIzinIsimleri(v);
+    const haftalik = haftalikIzinliler[0] || null;
+    const ekIzinliler = ekIzinliIsimleri(v).filter(n => !haftalikIzinliler.includes(n) && !izinKontrol(n, t));
     const yillik = personeller.filter(p => izinKontrol(p.isim, t)).map(p => p.isim);
     const calisan = new Set(gunlukBenzinCalisanlari(v));
     const yedek = personeller.map(p => p.isim).filter(n =>
-        !calisan.has(n) && n !== haftalik && !ekIzinliler.includes(n)
+        !calisan.has(n) && !haftalikIzinliler.includes(n) && !ekIzinliler.includes(n)
         && !yillik.includes(n) && !marketCalismaHaritasi(t)[n]
     );
-    return { haftalik, ekIzinliler, yillik, yedek };
+    return { haftalik, haftalikIzinliler, ekIzinliler, yillik, yedek };
 }
 
 function etiket(p) {
@@ -750,7 +783,7 @@ function tabloyuGoster(vardiyalar) {
                 return `<td class="${tip}-hucre vardiya-hucre" data-vardiya="${tip}">${personel || bosAra}</td>`;
             }).join('')}
             <td class="benz-izinli-td" data-gun="${i}">
-                ${dinlenme.haftalik ? `<span class="personel-etiket izin">${esc(dinlenme.haftalik)}</span>` : '<span class="vardiya-bos">Haftalık izin atanmamış</span>'}
+                ${dinlenme.haftalikIzinliler.length ? dinlenme.haftalikIzinliler.map(n => `<span class="personel-etiket izin">${esc(n)}</span>`).join(' ') : '<span class="vardiya-bos">Haftalık izin atanmamış</span>'}
                 ${dinlenme.ekIzinliler.length ? `<br><small class="ek-izinli-aciklama"><span class="ek-izinli-baslik">Ek izinli: </span>${dinlenme.ekIzinliler.map(n => `<span class="ek-izinli-etiket">${esc(n)}${duzenlemeModu ? ` <button type="button" class="ek-izinli-cikar" data-gun="${i}" data-p="${esc(n)}" aria-label="${esc(n)} ek iznini kaldır">✖</button>` : ''}</span>`).join(' ')}</small>` : ''}
                 ${dinlenme.yedek.length ? `<br><small class="yedek-aciklama">Yedek: ${dinlenme.yedek.map(esc).join(', ')}</small>` : ''}
                 ${duzenlemeModu ? `<br><button class="izinli-ekle-btn" data-gun="${i}" style="margin-top:5px; padding:2px 8px; font-size:10px;">🔄 Haftalık izinliyi seç</button> <button class="ek-izinli-ekle-btn" data-gun="${i}" style="margin-top:5px; padding:2px 8px; font-size:10px;">➕ Ek izinli ekle</button>` : ''}
@@ -844,10 +877,12 @@ function degisiklikIsaretle() {
 // ============ BENZİNLİK DÜZENLEME ============
 function benzIzinliEkle(gun, anchor) {
     const v = vardiyalarGuncel[gun];
-    const mevcut = v.haftalikIzinli || (v.izinli || []).find(n => !izinKontrol(n, v.tarih));
+    const mevcut = haftalikIzinIsmi(v);
     const ekIzinliler = ekIzinliIsimleri(v);
+    const digerHaftalik = haftalikIzinIsimleri(v).slice(1);
     const calisan = new Set(gunlukBenzinCalisanlari(v));
-    const adaylar = personeller.map(p => p.isim).filter(n => n !== mevcut && !ekIzinliler.includes(n) && !calisan.has(n)
+    const adaylar = personeller.map(p => p.isim).filter(n => n !== mevcut && !digerHaftalik.includes(n)
+        && !ekIzinliler.includes(n) && !calisan.has(n)
         && !izinKontrol(n, v.tarih) && !marketCalismaHaritasi(v.tarih)[n]);
     if (!adaylar.length) { alert("Haftalık izin için uygun personel bulunamadı."); return; }
     menuAc(anchor, adaylar.map(a => ({
@@ -862,11 +897,11 @@ function benzIzinliEkle(gun, anchor) {
 function ekIzinliEkle(gun, anchor) {
     const v = vardiyalarGuncel[gun];
     const tarih = new Date(v.tarih);
-    const haftalik = haftalikIzinIsmi(v);
+    const haftaliklar = haftalikIzinIsimleri(v);
     const ekIzinliler = ekIzinliIsimleri(v);
     const calisan = new Set(gunlukBenzinCalisanlari(v));
     const adaylar = personeller.map(p => p.isim).filter(n =>
-        n !== haftalik && !ekIzinliler.includes(n) && !calisan.has(n)
+        !haftaliklar.includes(n) && !ekIzinliler.includes(n) && !calisan.has(n)
         && !izinKontrol(n, tarih) && !marketCalismaHaritasi(tarih)[n]
     );
     if (!adaylar.length) { alert('Ek izinli yapılabilecek uygun personel bulunamadı.'); return; }
@@ -1031,9 +1066,10 @@ async function degisiklikleriOnayla() {
         tarih: new Date(v.tarih).toISOString(),
         ...Object.fromEntries(vardiyaTipleri.map(t => [t, [...(v[t] || [])]])),
         haftalikIzinli: v.haftalikIzinli || null,
+        haftalikIzinliler: haftalikIzinIsimleri(v),
         ekIzinliler: ekIzinliIsimleri(v),
         yedek: [...(v.yedek || [])],
-        izinli: [...new Set([v.haftalikIzinli, ...ekIzinliIsimleri(v)].filter(Boolean))],
+        izinli: [...new Set([...haftalikIzinIsimleri(v), ...ekIzinliIsimleri(v)])],
         haftasonu: v.haftasonu
     }));
     const takvimBulutta = await takvimKaydet("guzelel_takvim", "takvimler", sonBaslangic, sonGunSayisi, saklanacak);
@@ -1109,8 +1145,9 @@ function istatistikGoster(vardiyalar) {
                 if (tip === 'gece') calisma[p].geceSaat += vardiyaSuresi(tip);
             }
         }
-        const haftalikIzinli = v.haftalikIzinli || (v.izinli || [])[0];
-        if (calisma[haftalikIzinli]) calisma[haftalikIzinli].haftalikIzin++;
+        for (const isim of haftalikIzinIsimleri(v)) {
+            if (calisma[isim]) calisma[isim].haftalikIzin++;
+        }
         for (const isim of ekIzinliIsimleri(v)) {
             if (calisma[isim]) calisma[isim].ekIzin++;
         }
@@ -1275,7 +1312,7 @@ function excelIndir() {
         const dinlenme = gunlukDinlenmeDurumu(v);
         data.push([`${t.toLocaleDateString('tr-TR')} ${GUN_ADLARI[t.getDay()]}`,
             ...vardiyaTipleri.map(tip => (v[tip] || []).join(', ')),
-            dinlenme.haftalik || '', dinlenme.ekIzinliler.join(', '),
+            dinlenme.haftalikIzinliler.join(', '), dinlenme.ekIzinliler.join(', '),
             dinlenme.yedek.join(', '), dinlenme.yillik.join(', ')
         ]);
     }
@@ -1674,6 +1711,42 @@ async function ortakTakvimOlustur() {
     marketTabloyuGoster(marketVardiyalarGuncel);
     mesajGoster('marketKontrolMesaji', desteklenen === izinGunleri ? 'basarili' : 'uyari',
         `✅ Ortak plan hazır. Market izin günlerinin ${desteklenen}/${izinGunleri} tanesi uygun benzinlik personeliyle 8 saatlik vardiyalara tamamlandı.${desteklenen < izinGunleri ? ' Kalan izin günlerinde mevcut 12 saatlik düzen korundu.' : ''}`);
+}
+
+async function ortakTakvimYukle() {
+    const { gunSayisi, baslangic } = benzinlikParametreleri();
+    if (gunSayisi % 7 !== 0) {
+        alert('Birlikte açmak için gün sayısı 7’nin katı olmalıdır.');
+        return;
+    }
+    if ((benzinTaslak || marketTaslak || duzenlemeModu || marketDuzenlemeModu)
+        && !confirm('Kaydedilmemiş çizelge değişiklikleri var. Seçilen kayıtlı dönemi açarsanız bu değişiklikler kaybolur. Devam edilsin mi?')) return;
+    let benzinKaydi, marketKaydi;
+    try {
+        [benzinKaydi, marketKaydi] = await Promise.all([
+            takvimOku('guzelel_takvim', 'takvimler', baslangic, gunSayisi, true),
+            takvimOku('guzelel_market_takvim', 'market_takvimler', baslangic, gunSayisi / 7, true)
+        ]);
+    } catch (e) {
+        alert('İki vardiyanın kayıtları kontrol edilemedi; mevcut çizelgeler korundu.');
+        return;
+    }
+    if (!benzinKaydi || !marketKaydi) {
+        alert('Bu dönem için benzinlik ve market kayıtlarının ikisi birlikte bulunamadı. Mevcut çizelgeler korundu.');
+        return;
+    }
+    const market = marketNormalize(marketKaydi);
+    const benzinGecerli = Array.isArray(benzinKaydi) && benzinKaydi.length
+        && benzinKaydi.every(v => v && !Number.isNaN(new Date(v.tarih).getTime())
+            && ['gece', 'sabah', 'aksam'].every(t => Array.isArray(v[t])));
+    if (!market || !benzinGecerli) {
+        alert('Seçilen dönemin kayıtlarından biri geçersiz. Mevcut çizelgeler korundu.');
+        return;
+    }
+    $('marketBaslangicTarihi').value = tarihAnahtar(baslangic);
+    $('marketHaftaSayisi').value = gunSayisi / 7;
+    await marketTakvimOlustur(false, marketKaydi, true);
+    await takvimOlustur(false, benzinKaydi, true);
 }
 
 // Kayıtlı personeli güncel listeyle eşler; silinenleri çizelgede korur.
@@ -2207,9 +2280,8 @@ function olaylariBagla() {
     $('ekleBtn').addEventListener('click', personelEkle);
     $('izinEkleBtn').addEventListener('click', izinEkle);
     $('kuralEkleBtn').addEventListener('click', kuralEkle);
-    $('takvimOlusturBtn').addEventListener('click', () => donemSec(false, true));
-    $('takvimYukleBtn').addEventListener('click', () => donemSec(false, false));
     $('ortakTakvimOlusturBtn').addEventListener('click', ortakTakvimOlustur);
+    $('ortakTakvimYukleBtn').addEventListener('click', ortakTakvimYukle);
     $('excelIndirBtn').addEventListener('click', excelIndir);
     $('whatsappBtn').addEventListener('click', whatsappPaylas);
     $('duzenleBtn').addEventListener('click', duzenlemeModunuAc);
@@ -2223,8 +2295,6 @@ function olaylariBagla() {
     $('sifirlaBtn').addEventListener('click', sifirlaTumDegisiklikler);
 
     $('marketEkleBtn').addEventListener('click', marketPersonelEkle);
-    $('marketTakvimOlusturBtn').addEventListener('click', () => donemSec(true, true));
-    $('marketTakvimYukleBtn').addEventListener('click', () => donemSec(true, false));
     $('marketDuzenleBtn').addEventListener('click', marketDuzenlemeModunuAc);
     $('marketKaydetBtn').addEventListener('click', marketDegisiklikleriKaydet);
     $('marketIptalBtn').addEventListener('click', marketDegisiklikleriIptal);

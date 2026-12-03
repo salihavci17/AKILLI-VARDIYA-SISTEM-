@@ -42,9 +42,9 @@ function personelSayisi(context, erkek, kadin) {
     return liste;
 }
 
-test('10 uygun personelde bir ara vardiya ekler; ara vardiyayı yalnız kadınlara verir', () => {
+test('12 uygun personelde bir ara vardiyayı, iki izni ve günlük yedeği korur', () => {
     const context = uygulama();
-    personelSayisi(context, 6, 4);
+    personelSayisi(context, 8, 4);
     const { vardiyalar, hata } = vm.runInContext(
         'vardiyaUret(1, new Date(2026, 10, 19), false, 0)', context
     );
@@ -54,7 +54,8 @@ test('10 uygun personelde bir ara vardiya ekler; ara vardiyayı yalnız kadınla
         assert.equal(vm.runInContext(`personelBul(${JSON.stringify(isim)}).cinsiyet`, context), 'K');
     }
     assert.ok(vardiyalar[0].haftalikIzinli);
-    assert.equal(vardiyalar[0].izinli.length, 1);
+    assert.equal(vardiyalar[0].haftalikIzinliler.length, 2);
+    assert.ok(vardiyalar[0].yedek.length >= 1);
 });
 
 test('8 veya 9 uygun personelde ana vardiya kapsamını ara vardiya uğruna azaltmaz', () => {
@@ -69,21 +70,42 @@ test('8 veya 9 uygun personelde ana vardiya kapsamını ara vardiya uğruna azal
     }
 });
 
-test('11 uygun personelde iki ara vardiyayı ve günlük tek haftalık izni korur', () => {
+test('13 uygun personelde iki ara vardiya, iki haftalık izin ve bir yedeği korur', () => {
     const context = uygulama();
-    personelSayisi(context, 6, 5);
+    personelSayisi(context, 8, 5);
     const { vardiyalar, hata } = vm.runInContext(
         'vardiyaUret(1, new Date(2026, 10, 19), false, 0)', context
     );
     assert.equal(hata, undefined);
     assert.equal(vardiyalar[0].araSabah.length, 1);
     assert.equal(vardiyalar[0].araAksam.length, 1);
+    assert.equal(vardiyalar[0].haftalikIzinliler.length, 2);
+    assert.equal(vardiyalar[0].yedek.length, 1);
     assert.equal(new Set([
         ...vardiyalar[0].gece, ...vardiyalar[0].sabah, ...vardiyalar[0].aksam,
-        ...vardiyalar[0].araSabah, ...vardiyalar[0].araAksam, vardiyalar[0].haftalikIzinli
-    ]).size, 11);
+        ...vardiyalar[0].araSabah, ...vardiyalar[0].araAksam,
+        ...vardiyalar[0].haftalikIzinliler, ...vardiyalar[0].yedek
+    ]).size, 13);
     for (const isim of [...vardiyalar[0].araSabah, ...vardiyalar[0].araAksam]) {
         assert.equal(vm.runInContext(`personelBul(${JSON.stringify(isim)}).cinsiyet`, context), 'K');
+    }
+});
+
+test('haftada herkes bir kez izin alır; yeterli kapasitede ikinci izin başka personele verilir', () => {
+    const context = uygulama();
+    const personeller = personelSayisi(context, 6, 4);
+    const { vardiyalar, hata } = vm.runInContext(
+        'vardiyaOlusturYeni(14, new Date(2026, 10, 16), false, 1)', context
+    );
+    assert.equal(hata, undefined);
+    for (let hafta = 0; hafta < 2; hafta++) {
+        const izinSayilari = Object.fromEntries(personeller.map(p => [p.isim, 0]));
+        for (const gun of vardiyalar.slice(hafta * 7, (hafta + 1) * 7)) {
+            assert.ok(gun.haftalikIzinliler.length >= 1 && gun.haftalikIzinliler.length <= 2);
+            assert.ok(gun.yedek.length >= 1);
+            for (const isim of gun.haftalikIzinliler) izinSayilari[isim]++;
+        }
+        assert.ok(Object.values(izinSayilari).every(sayi => sayi === 1));
     }
 });
 
@@ -97,7 +119,8 @@ test('haftalık takvimde günlük dinlenme ve ara vardiya kuralları korunur', (
     assert.equal(sonuc.vardiyalar.length, 7);
     for (const gun of sonuc.vardiyalar) {
         assert.ok(gun.haftalikIzinli);
-        assert.equal(gun.izinli.length, 1);
+        assert.ok(gun.haftalikIzinliler.length >= 1 && gun.haftalikIzinliler.length <= 2);
+        assert.ok(gun.yedek.length >= 1);
         assert.ok(gun.araSabah.length + gun.araAksam.length <= 1);
         for (const isim of [...gun.araSabah, ...gun.araAksam]) {
             assert.equal(vm.runInContext(`personelBul(${JSON.stringify(isim)}).cinsiyet`, context), 'K');
@@ -215,12 +238,13 @@ test('onaylanan kayıt ara vardiyaları, haftalık izni ve yedekleri saklar', as
             { isim: 'E1', cinsiyet: 'E', yetkinlik: 'hepsi' },
             { isim: 'K0', cinsiyet: 'K', yetkinlik: 'hepsi' },
             { isim: 'E2', cinsiyet: 'E', yetkinlik: 'hepsi' },
-            { isim: 'E3', cinsiyet: 'E', yetkinlik: 'hepsi' }
+            { isim: 'E3', cinsiyet: 'E', yetkinlik: 'hepsi' },
+            { isim: 'E4', cinsiyet: 'E', yetkinlik: 'hepsi' }
         ];
         vardiyalarGuncel = [{
             tarih, gece: ['E0'], araSabah: ['K0'], sabah: [], araAksam: [],
-            aksam: ['E1'], haftalikIzinli: 'E2', ekIzinliler: ['E3'], yedek: [],
-            izinli: ['E2', 'E3'], haftasonu: false
+            aksam: ['E1'], haftalikIzinli: 'E2', haftalikIzinliler: ['E2', 'E4'],
+            ekIzinliler: ['E3'], yedek: [], izinli: ['E2', 'E4', 'E3'], haftasonu: false
         }];
         sonBaslangic = tarih;
         sonGunSayisi = 1;
@@ -231,8 +255,9 @@ test('onaylanan kayıt ara vardiyaları, haftalık izni ve yedekleri saklar', as
     assert.deepEqual(kayit[0].araSabah, ['K0']);
     assert.deepEqual(kayit[0].araAksam, []);
     assert.equal(kayit[0].haftalikIzinli, 'E2');
+    assert.deepEqual(kayit[0].haftalikIzinliler, ['E2', 'E4']);
     assert.deepEqual(kayit[0].ekIzinliler, ['E3']);
-    assert.deepEqual(kayit[0].izinli, ['E2', 'E3']);
+    assert.deepEqual(kayit[0].izinli, ['E2', 'E4', 'E3']);
     assert.deepEqual(kayit[0].yedek, []);
     assert.equal(JSON.parse(context.saved.get('guzelel_benzinlik_son_kayit')).baslangic, '2026-11-19');
 });
@@ -425,6 +450,7 @@ test('joint generation assigns only eligible loans and caps each worker at six d
     );
     assert.ok(lent.length > 0);
     assert.ok(lent.every(name => vm.runInContext(`personelBul(${JSON.stringify(name)}).marketGorevli`, context)));
+    assert.ok(vm.runInContext('vardiyalarGuncel.every(v => gunlukDinlenmeDurumu(v).yedek.length >= 1)', context));
     for (const name of vm.runInContext(
         'personeller.concat(marketPersoneller).map(p => p.isim)', context
     )) {
@@ -444,4 +470,32 @@ test('joint generation rejects partial weeks without changing current schedules'
     await vm.runInContext('ortakTakvimOlustur()', context);
     assert.match(alerts[0], /7’nin katı/);
     assert.equal(vm.runInContext('vardiyalarGuncel[0].gece[0]', context), 'ESKİ');
+});
+
+test('one selected period opens both saved schedules together', async () => {
+    const context = uygulama();
+    const fuel = Array.from({ length: 7 }, (_, i) => ({
+        tarih: new Date(Date.UTC(2026, 10, 16 + i)).toISOString(),
+        gece: ['G'], sabah: ['S'], aksam: ['A'], araSabah: [], araAksam: [],
+        haftalikIzinli: 'I', haftalikIzinliler: ['I'], izinli: ['I']
+    }));
+    const market = Array.from({ length: 7 }, (_, i) => ({
+        tip: 'normal', tarih: new Date(Date.UTC(2026, 10, 16 + i)).toISOString(),
+        gece8: [{ isim: 'M0' }], sabah8: [{ isim: 'M1' }], aksam8: [{ isim: 'M2' }]
+    }));
+    context.saved.set('guzelel_takvim_2026-11-16_7', JSON.stringify(fuel));
+    context.saved.set('guzelel_market_takvim_2026-11-16_1', JSON.stringify(market));
+    vm.runInContext(`
+        marketPersoneller = [
+            {isim:'M0', cinsiyet:'E', yetkinlik:'ikisi_de'},
+            {isim:'M1', cinsiyet:'E', yetkinlik:'ikisi_de'},
+            {isim:'M2', cinsiyet:'E', yetkinlik:'ikisi_de'}
+        ];
+        $('baslangicTarihi').value = '2026-11-16';
+        $('gunSayisi').value = '7';
+    `, context);
+    await vm.runInContext('ortakTakvimYukle()', context);
+    assert.equal(vm.runInContext('vardiyalarGuncel.length', context), 7);
+    assert.equal(vm.runInContext('marketVardiyalarGuncel.length', context), 7);
+    assert.equal(vm.runInContext('marketSonHafta', context), 1);
 });

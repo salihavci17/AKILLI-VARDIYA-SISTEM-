@@ -428,7 +428,7 @@ test('joint generation assigns only eligible loans and caps each worker at six d
         marketPersoneller = [
             {isim:'M0', cinsiyet:'E', yetkinlik:'ikisi_de', izinGunu:1},
             {isim:'M1', cinsiyet:'E', yetkinlik:'ikisi_de', izinGunu:2},
-            {isim:'M2', cinsiyet:'E', yetkinlik:'ikisi_de', izinGunu:3}
+            {isim:'M2', cinsiyet:'E', yetkinlik:'ikisi_de', izinGunu:0}
         ];
         $('baslangicTarihi').value = '2026-11-16';
         $('gunSayisi').value = '7';
@@ -448,14 +448,44 @@ test('joint generation assigns only eligible loans and caps each worker at six d
         'marketVardiyalarGuncel.flatMap(v => Object.values(marketAlanlari(v)).flat().filter(p => p?.odunc).map(p => p.isim))',
         context
     );
-    assert.ok(lent.length > 0);
+    assert.equal(lent.length, 3);
     assert.ok(lent.every(name => vm.runInContext(`personelBul(${JSON.stringify(name)}).marketGorevli`, context)));
+    assert.ok(vm.runInContext('marketVardiyalarGuncel.every(v => marketUcVardiyaTam(v))', context));
+    assert.ok(vm.runInContext('marketVardiyalarGuncel.filter(v => marketIzinliler(v).length).every(v => Object.values(marketAlanlari(v)).flat().some(p => p?.odunc || p?.gecici))', context));
     assert.ok(vm.runInContext('vardiyalarGuncel.every(v => gunlukDinlenmeDurumu(v).yedek.length >= 1)', context));
     for (const name of vm.runInContext(
         'personeller.concat(marketPersoneller).map(p => p.isim)', context
     )) {
         assert.ok(vm.runInContext(`ortakCalismaGunuSayisi(${JSON.stringify(name)}, new Date(2026, 10, 16), new Date(2026, 10, 16))`, context) <= 6);
     }
+});
+
+test('joint generation does not leave two-person market shifts when no eligible petrol backup exists', async () => {
+    const context = uygulama();
+    const alerts = [];
+    context.alert = message => alerts.push(message);
+    context.confirm = () => true;
+    personelSayisi(context, 12, 0);
+    vm.runInContext(`
+        marketPersoneller = [
+            {isim:'M0', cinsiyet:'E', yetkinlik:'ikisi_de', izinGunu:1},
+            {isim:'M1', cinsiyet:'E', yetkinlik:'ikisi_de', izinGunu:2},
+            {isim:'M2', cinsiyet:'E', yetkinlik:'ikisi_de', izinGunu:0}
+        ];
+        $('baslangicTarihi').value = '2026-11-16';
+        $('gunSayisi').value = '7';
+        $('hafizaKullan').value = 'hayir';
+        takvimOku = async () => null;
+        vardiyalarGuncel = [{tarih:new Date(2026, 10, 15), gece:['ESKİ'], sabah:[], aksam:[]}];
+        marketVardiyalarGuncel = [{tarih:new Date(2026, 10, 15), tip:'normal', gece8:[], sabah8:[], aksam8:[]}];
+        vardiyaOlusturYeni = ((uret) => (...args) => uret(...args, 2))(vardiyaOlusturYeni);
+        takvimiGoster = () => {};
+        marketTabloyuGoster = () => {};
+    `, context);
+    await vm.runInContext('ortakTakvimOlustur()', context);
+    assert.match(alerts.at(-1), /İki kişilik vardiya oluşturulmadı/);
+    assert.equal(vm.runInContext('vardiyalarGuncel[0].gece[0]', context), 'ESKİ');
+    assert.equal(vm.runInContext('marketVardiyalarGuncel.length', context), 1);
 });
 
 test('joint generation rejects partial weeks without changing current schedules', async () => {

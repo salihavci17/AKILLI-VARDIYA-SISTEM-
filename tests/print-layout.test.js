@@ -9,6 +9,11 @@ const styles = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8');
 
 function uygulama(contentHeight = 700, contentWidth = 1000) {
     let olcek;
+    class CSSMediaRule {}
+    class CSSPageRule {}
+    const printRule = new CSSMediaRule();
+    printRule.conditionText = 'print';
+    printRule.cssRules = [{ cssText: '.container { display: flex }' }];
     const container = {
         scrollHeight: contentHeight,
         scrollWidth: contentWidth,
@@ -20,9 +25,12 @@ function uygulama(contentHeight = 700, contentWidth = 1000) {
     };
     const context = vm.createContext({
         document: {
-            querySelectorAll: () => Array(satirSayisi).fill({}),
-            querySelector: () => container
+            querySelector: () => container,
+            styleSheets: [{ cssRules: [printRule] }],
+            createElement: () => ({ remove() {} }),
+            head: { appendChild() {} }
         },
+        CSSMediaRule, CSSPageRule,
         window: { addEventListener() {} },
         console
     });
@@ -39,13 +47,13 @@ test('print stylesheet places petrol station above market on one A4 landscape pa
 
 test('print hides borrowed and extra-leave labels but keeps the staff names', () => {
     assert.match(styles, /\.market-odunc-notu/);
-    assert.match(styles, /\.ek-izinli-aciklama/);
+    assert.match(styles, /\.ek-izinli-baslik/);
     assert.match(script, /class="market-odunc-notu">\(ödünç\)<\/small>/);
-    assert.match(script, /class="ek-izinli-aciklama">Ek izinli:/);
+    assert.match(script, /class="ek-izinli-baslik">Ek izinli:/);
 });
 
 test('print scale is reduced only when both schedules exceed the one-page row target', () => {
-    const normal = uygulama(700, 1000);
+    const normal = uygulama(700, 1076);
     vm.runInContext('yazdirmaOlceginiAyarla()', normal.context);
     assert.equal(normal.olcek(), '1.000');
 

@@ -63,7 +63,9 @@
             <div class="form-field"><label>Başlangıç Tarihi</label><input type="date" id="marketBaslangicTarihi"></div>
             <div class="form-field"><label>Hafta Sayısı</label><input type="number" id="marketHaftaSayisi" value="4" min="1" max="12"></div>
         </div>
-        <button id="marketTakvimOlusturBtn" class="btn-primary">🎯 MARKET VARDİYASINI YENİDEN OLUŞTUR</button>
+        <p>Başlangıç ve hafta sayısını seçin. Farklı dönemlerde onaylanan çizelgeler ayrı saklanır; eski dönemi aynı tarih ve hafta sayısıyla açabilirsiniz.</p>
+        <button id="marketTakvimOlusturBtn" class="btn-primary">🎯 SEÇİLEN DÖNEM İÇİN MARKET VARDİYASI OLUŞTUR</button>
+        <button id="marketTakvimYukleBtn" class="btn-secondary">📂 Seçilen kayıtlı market dönemini aç</button>
         <div class="market-tablo-wrapper" id="marketTabloWrapper" style="display:none; margin-top:15px">
             <div class="toolbar"><span id="marketDurumText">📋 Market Vardiyası</span>
                 <div class="btn-group">
@@ -127,7 +129,9 @@
             <div class="form-field"><label>Gün Sayısı</label><input type="number" id="gunSayisi" value="14" min="1" max="90"></div>
             <div class="form-field"><label>Hafızayı Kullan</label><select id="hafizaKullan"><option value="evet">Evet</option><option value="hayir">Hayır</option></select></div>
         </div>
-        <button id="takvimOlusturBtn" class="btn-primary">🎯 BENZİNLİK VARDİYASINI YENİDEN OLUŞTUR</button>
+        <p>Başlangıç ve gün sayısını seçin. Farklı dönemlerde onaylanan çizelgeler ayrı saklanır; eski dönemi aynı tarih ve gün sayısıyla açabilirsiniz.</p>
+        <button id="takvimOlusturBtn" class="btn-primary">🎯 SEÇİLEN DÖNEM İÇİN BENZİNLİK VARDİYASI OLUŞTUR</button>
+        <button id="takvimYukleBtn" class="btn-secondary">📂 Seçilen kayıtlı benzinlik dönemini aç</button>
     </div>
 
     <div class="kart" id="tabloKarti" style="display:none">

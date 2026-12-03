@@ -164,6 +164,40 @@ test('market çizelgesi giriş alanları değiştirilse bile görüntülenen dö
     assert.equal(JSON.parse(values.get('guzelel_market_son_kayit')).adet, 1);
 });
 
+test('marketin yeni dönemi kaydedilince eski dönem seçilerek tekrar açılabilir', async () => {
+    const { context } = uygulama();
+    const values = new Map();
+    context.localStorage = { getItem: key => values.get(key) || null, setItem: (key, value) => values.set(key, value) };
+    vm.runInContext(`
+        localStorage.setItem('guzelel_market_takvim_2026-11-18_1', JSON.stringify(marketKayitVerisi()));
+        marketSonBaslangic = tarih; marketSonHafta = 1;
+        $('marketBaslangicTarihi').value = '2026-11-25';
+        $('marketHaftaSayisi').value = '1';
+        marketVardiyaOlustur = (_hafta, baslangic) => ({
+            vardiyalar:[{tarih:baslangic, tip:'normal', gece8:[marketPersoneller[2]],
+                sabah8:[marketPersoneller[1]], aksam8:[marketPersoneller[0]], izinli:null}]
+        });
+    `, context);
+    await vm.runInContext('donemSec(true, true)', context);
+    assert.equal(vm.runInContext('marketVardiyalarGuncel[0].gece8[0].isim', context), 'C');
+    await vm.runInContext('marketDegisiklikleriKaydet()', context);
+    vm.runInContext("$('marketBaslangicTarihi').value = '2026-11-18'", context);
+    await vm.runInContext('donemSec(true, false)', context);
+    assert.equal(vm.runInContext('marketVardiyalarGuncel[0].gece8[0].isim', context), 'A');
+});
+
+test('market dönemi oluşturulamazsa düzenleme ve kaydedilmemiş değişiklik korunur', async () => {
+    const { context } = uygulama();
+    vm.runInContext(`
+        marketDuzenlemeModunuAc();
+        marketVardiyalarGuncel[0].gece8[0] = marketPersoneller[2];
+        marketVardiyaOlustur = () => ({hata:'Personel eksik'});
+    `, context);
+    await vm.runInContext('donemSec(true, true)', context);
+    assert.equal(vm.runInContext('marketDuzenlemeModu', context), true);
+    assert.equal(vm.runInContext('marketVardiyalarGuncel[0].gece8[0].isim', context), 'C');
+});
+
 test('izinli değiştirilirken mevcut ödünç personel korunur', () => {
     const { context } = uygulama();
     vm.runInContext(`

@@ -226,6 +226,54 @@ test('market-only generation does not show two-person leave shifts', async () =>
     assert.match(elemanlar.get('marketKontrolMesaji').innerHTML, /3 kişiyle tamamlanamadı/);
 });
 
+test('new permanent market staff default to automatic leave and can choose a fixed day', async () => {
+    const { context } = uygulama();
+    vm.runInContext(`
+        marketPersoneller = marketPersoneller.slice(0, 2);
+        veriKaydet = async () => {};
+        marketKadroDegisinceYenile = async () => {};
+        $('marketYeniIsim').value = 'D';
+        $('marketYeniCinsiyet').value = 'E';
+        $('marketYeniYetkinlik').value = 'ikisi_de';
+        $('marketKadro').value = 'kalici';
+        $('marketYeniIzinGunu').value = 'otomatik';
+    `, context);
+    await vm.runInContext('marketPersonelEkle()', context);
+    assert.equal(vm.runInContext('marketPersoneller[2].izinTercihi', context), null);
+    assert.equal(vm.runInContext('marketPersoneller[2].izinGunu', context), undefined);
+    await vm.runInContext("marketIzinTercihiGuncelle(2, '5')", context);
+    assert.equal(vm.runInContext('marketPersoneller[2].izinTercihi', context), 5);
+});
+
+test('automatic leave assignment prefers a supported day and avoids manually fixed days', () => {
+    const { context } = uygulama();
+    vm.runInContext(`
+        marketPersoneller = [
+            {isim:'A', cinsiyet:'E', yetkinlik:'ikisi_de', izinTercihi:null},
+            {isim:'B', cinsiyet:'E', yetkinlik:'ikisi_de', izinTercihi:null},
+            {isim:'C', cinsiyet:'E', yetkinlik:'ikisi_de', izinTercihi:4},
+            {isim:'G', cinsiyet:'E', yetkinlik:'ikisi_de', gecici:true, baslangic:'2026-11-16', bitis:'2026-11-16'}
+        ];
+        personeller = [{isim:'D', cinsiyet:'E', yetkinlik:'hepsi', marketGorevli:true, marketYetkinlik:'ikisi_de'}];
+        izinler = [];
+    `, context);
+    const secim = vm.runInContext('marketIzinGunleriniSec(marketKalici(), 1, new Date(2026, 10, 16))', context);
+    assert.equal(secim.hata, undefined);
+    assert.equal(secim.izinGunleri.C, 4);
+    assert.equal(Object.values(secim.izinGunleri).length, 3);
+    assert.equal(new Set(Object.values(secim.izinGunleri)).size, 3);
+    assert.ok(Object.values(secim.izinGunleri).includes(1), 'Monday has temporary cover and should be selected');
+});
+
+test('market leave assignment rejects duplicate manually fixed weekdays', () => {
+    const { context } = uygulama();
+    vm.runInContext(`
+        marketPersoneller.forEach(p => { p.izinTercihi = 2; });
+        secim = marketIzinGunleriniSec(marketKalici(), 1, new Date(2026, 10, 16));
+    `, context);
+    assert.match(vm.runInContext('secim.hata', context), /sabit izin günleri farklı olmalı/);
+});
+
 test('izinli değiştirilirken mevcut ödünç personel korunur', () => {
     const { context } = uygulama();
     vm.runInContext(`

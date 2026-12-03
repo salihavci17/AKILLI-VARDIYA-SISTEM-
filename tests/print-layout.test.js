@@ -55,6 +55,14 @@ test('print hides borrowed and extra-leave labels but keeps the staff names', ()
     assert.doesNotMatch(page, /Başlangıç ve (hafta|gün) sayısını seçin/);
 });
 
+test('only one period and one combined create/load action is exposed', () => {
+    assert.equal((page.match(/id="[^"]*TakvimOlusturBtn"/g) || []).length, 1);
+    assert.equal((page.match(/id="[^"]*TakvimYukleBtn"/g) || []).length, 1);
+    assert.match(page, /id="ortakTakvimOlusturBtn"/);
+    assert.match(page, /id="ortakTakvimYukleBtn"/);
+    assert.doesNotMatch(page, /id="marketTakvimOlusturBtn"|id="takvimOlusturBtn"/);
+});
+
 test('print scale is reduced only when both schedules exceed the one-page row target', () => {
     const normal = uygulama(700, 1076);
     vm.runInContext('yazdirmaOlceginiAyarla()', normal.context);

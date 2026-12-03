@@ -314,3 +314,67 @@ test('açıkça sıfırlanan kayıt eski yerel kopyadan geri yüklenmez', async 
     await vm.runInContext('baslat()', context);
     assert.equal(vm.runInContext('vardiyalarGuncel[0].gece[0]', context), 'YENİ');
 });
+
+test('yeni dönem oluşturulduğunda önceki kayıt korunur ve tekrar açılabilir', async () => {
+    const context = uygulama();
+    const onceki = [{ tarih:'2026-10-01T00:00:00.000Z', gece:['ESKİ'], sabah:[], aksam:[], araSabah:[], araAksam:[], haftalikIzinli:'E0', izinli:['E0'] }];
+    context.saved.set('guzelel_takvim_2026-10-01_1', JSON.stringify(onceki));
+    vm.runInContext(`
+        $('baslangicTarihi').value = '2026-10-08';
+        $('gunSayisi').value = '1';
+        $('hafizaKullan').value = 'hayir';
+        vardiyalarGuncel = [{...JSON.parse(localStorage.getItem('guzelel_takvim_2026-10-01_1'))[0], tarih:new Date(2026, 9, 1)}];
+        sonBaslangic = new Date(2026, 9, 1); sonGunSayisi = 1;
+        vardiyaOlusturYeni = () => ({vardiyalar:[{tarih:new Date(2026, 9, 8), gece:['YENİ'], sabah:[], aksam:[], izinli:[]}], uyarilar:[]});
+    `, context);
+    await vm.runInContext('donemSec(false, true)', context);
+    assert.equal(vm.runInContext('vardiyalarGuncel[0].gece[0]', context), 'YENİ');
+    assert.equal(JSON.parse(context.saved.get('guzelel_takvim_2026-10-01_1'))[0].gece[0], 'ESKİ');
+    await vm.runInContext('degisiklikleriOnayla()', context);
+    vm.runInContext("$('baslangicTarihi').value = '2026-10-01'", context);
+    await vm.runInContext('donemSec(false, false)', context);
+    assert.equal(vm.runInContext('vardiyalarGuncel[0].gece[0]', context), 'ESKİ');
+});
+
+test('kaydedilmemiş taslak ve aynı dönemdeki kayıt için ayrı uyarılar korunur', async () => {
+    const context = uygulama();
+    const warnings = [];
+    context.confirm = message => { warnings.push(message); return false; };
+    vm.runInContext(`
+        $('baslangicTarihi').value = '2026-10-01'; $('gunSayisi').value = '1';
+        benzinTaslak = true;
+    `, context);
+    await vm.runInContext('donemSec(false, true)', context);
+    assert.match(warnings.pop(), /kaydedilmemiş/);
+    context.saved.set('guzelel_takvim_2026-10-01_1', JSON.stringify([{ gece: [], sabah: [], aksam: [] }]));
+    vm.runInContext('benzinTaslak = false', context);
+    await vm.runInContext('donemSec(false, true)', context);
+    assert.match(warnings.pop(), /üzerine yazılır/);
+});
+
+test('dönem oluşturma başarısız olursa düzenleme ve kaydedilmemiş değişiklik korunur', async () => {
+    const context = uygulama();
+    context.confirm = () => true;
+    vm.runInContext(`
+        vardiyalarGuncel = [{tarih:new Date(2026, 9, 1), gece:['DEĞİŞİKLİK'], sabah:[], aksam:[]}];
+        duzenlemeModu = true;
+        vardiyaOlusturYeni = () => ({hata:'Personel eksik'});
+    `, context);
+    await vm.runInContext('donemSec(false, true)', context);
+    assert.equal(vm.runInContext('duzenlemeModu', context), true);
+    assert.equal(vm.runInContext('vardiyalarGuncel[0].gece[0]', context), 'DEĞİŞİKLİK');
+});
+
+test('bulut dönemi kontrol edilemezse yeni çizelge oluşturulmaz', async () => {
+    const context = uygulama();
+    const alerts = [];
+    context.alert = message => alerts.push(message);
+    vm.runInContext(`
+        db = {};
+        doc = () => ({});
+        getDoc = async () => { throw new Error('bağlantı hatası'); };
+        vardiyaOlusturYeni = () => { throw new Error('Çizelge oluşturulmamalı'); };
+    `, context);
+    await vm.runInContext('donemSec(false, true)', context);
+    assert.match(alerts[0], /buluttan kontrol edilemedi/);
+});

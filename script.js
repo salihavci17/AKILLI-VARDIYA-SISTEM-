@@ -13,12 +13,15 @@ let aktifDropdown = null;
 let sonBaslangic = null;
 let sonGunSayisi = null;
 let originalVardiyalar = null;
+let benzinTaslak = false;
 
 let marketVardiyalarGuncel = [];
 let marketDuzenlemeModu = false;
 let marketDuzenlemeOncesi = null;
 let marketSonBaslangic = null;
 let marketSonHafta = null;
+let marketTaslak = false;
+let marketOncekiTaslak = false;
 
 const GUN_ADLARI = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
 const saatler = {
@@ -228,7 +231,7 @@ async function takvimKaydet(onek, koleksiyon, baslangic, adet, veri) {
     catch (e) { console.error("Takvim buluta kaydedilemedi", e); return false; }
 }
 
-async function takvimOku(onek, koleksiyon, baslangic, adet) {
+async function takvimOku(onek, koleksiyon, baslangic, adet, hataBildir = false) {
     const key = takvimAnahtari(onek, baslangic, adet);
     const yerel = yerelOku(key);
     if (Array.isArray(yerel) && yerel.length) return yerel;
@@ -239,7 +242,10 @@ async function takvimOku(onek, koleksiyon, baslangic, adet) {
             const veri = snap.data().data;
             if (Array.isArray(veri) && veri.length) return veri;
         }
-    } catch (e) { console.error("Takvim yüklenemedi", e); }
+    } catch (e) {
+        console.error("Takvim yüklenemedi", e);
+        if (hataBildir) throw e;
+    }
     return null;
 }
 
@@ -626,7 +632,6 @@ function hafizayiGuncelle(vardiyalar) {
 
 // zorla=true: kayıtlı takvimi yok sayıp yeniden üretir
 async function takvimOlustur(zorla = false, acilisKaydi = null, kayitBekleniyor = false) {
-    if (duzenlemeModu) duzenlemeModunuKapat();
     const { gunSayisi, baslangic } = benzinlikParametreleri();
     const hafizaKullan = $('hafizaKullan').value === 'evet';
 
@@ -635,8 +640,10 @@ async function takvimOlustur(zorla = false, acilisKaydi = null, kayitBekleniyor 
         const gecerli = Array.isArray(kayitli) && kayitli.length && kayitli.every(v =>
             v && !Number.isNaN(new Date(v.tarih).getTime()) && ['gece', 'sabah', 'aksam'].every(t => Array.isArray(v[t])));
         if (gecerli) {
+            if (duzenlemeModu) duzenlemeModunuKapat();
             const v = kayitli.map(x => ({ ...x, tarih: new Date(x.tarih), izinli: x.izinli || [] }));
             sonBaslangic = baslangic; sonGunSayisi = gunSayisi;
+            benzinTaslak = false;
             const yeniFormat = v.every(x => Array.isArray(x.araSabah) && Array.isArray(x.araAksam) && x.haftalikIzinli);
             takvimiGoster(v, yeniFormat
                 ? '✅ Kayıtlı takvim yüklendi.'
@@ -654,12 +661,12 @@ async function takvimOlustur(zorla = false, acilisKaydi = null, kayitBekleniyor 
     if (sonuc.hata) {
         mesajGoster('kontrolMesaji', 'uyari', '⚠️ ' + sonuc.hata);
         $('tabloKarti').style.display = 'block';
-        $('tabloAlan').innerHTML = '';
-        $('istatistikAlan').style.display = 'none';
-        vardiyalarGuncel = [];
+        if (!vardiyalarGuncel.length) $('istatistikAlan').style.display = 'none';
         return;
     }
+    if (duzenlemeModu) duzenlemeModunuKapat();
     sonBaslangic = baslangic; sonGunSayisi = gunSayisi;
+    benzinTaslak = true;
     takvimiGoster(sonuc.vardiyalar, '✅ Yeni vardiyalar oluşturuldu. Kaydetmek için Düzenle → Onayla.');
     if (sonuc.uyarilar.length) {
         $('kontrolMesaji').innerHTML += `<div class="uyari">⚠️ ${esc(sonuc.uyarilar.slice(0, 5).join(' | '))}${sonuc.uyarilar.length > 5 ? ` (+${sonuc.uyarilar.length - 5} gün daha)` : ''}</div>`;
@@ -714,7 +721,7 @@ function tabloyuGoster(vardiyalar) {
             }).join('')}
             <td class="benz-izinli-td" data-gun="${i}">
                 ${dinlenme.haftalik ? `<span class="personel-etiket izin">${esc(dinlenme.haftalik)}</span>` : '<span class="vardiya-bos">Haftalık izin atanmamış</span>'}
-                ${dinlenme.ekIzinliler.length ? `<br><small class="ek-izinli-aciklama">Ek izinli: ${dinlenme.ekIzinliler.map(n => `<span class="ek-izinli-etiket">${esc(n)}${duzenlemeModu ? ` <button type="button" class="ek-izinli-cikar" data-gun="${i}" data-p="${esc(n)}" aria-label="${esc(n)} ek iznini kaldır">✖</button>` : ''}</span>`).join(' ')}</small>` : ''}
+                ${dinlenme.ekIzinliler.length ? `<br><small class="ek-izinli-aciklama"><span class="ek-izinli-baslik">Ek izinli: </span>${dinlenme.ekIzinliler.map(n => `<span class="ek-izinli-etiket">${esc(n)}${duzenlemeModu ? ` <button type="button" class="ek-izinli-cikar" data-gun="${i}" data-p="${esc(n)}" aria-label="${esc(n)} ek iznini kaldır">✖</button>` : ''}</span>`).join(' ')}</small>` : ''}
                 ${dinlenme.yedek.length ? `<br><small class="yedek-aciklama">Yedek: ${dinlenme.yedek.map(esc).join(', ')}</small>` : ''}
                 ${duzenlemeModu ? `<br><button class="izinli-ekle-btn" data-gun="${i}" style="margin-top:5px; padding:2px 8px; font-size:10px;">🔄 Haftalık izinliyi seç</button> <button class="ek-izinli-ekle-btn" data-gun="${i}" style="margin-top:5px; padding:2px 8px; font-size:10px;">➕ Ek izinli ekle</button>` : ''}
             </td>
@@ -998,6 +1005,7 @@ async function degisiklikleriOnayla() {
     }));
     const takvimBulutta = await takvimKaydet("guzelel_takvim", "takvimler", sonBaslangic, sonGunSayisi, saklanacak);
     const sonBulutta = await sonTakvimKaydet("guzelel_benzinlik_son_kayit", "takvimler", sonBaslangic, sonGunSayisi, saklanacak);
+    benzinTaslak = false;
     await veriKaydet();
     duzenlemeModunuKapat();
     istatistikGoster(vardiyalarGuncel);
@@ -1249,11 +1257,31 @@ function yazdirmaOlceginiAyarla() {
     const container = document.querySelector('.container');
     if (!container) return;
     container.style.removeProperty('--print-zoom');
-    const naturalSize = container.getBoundingClientRect();
-    const usableWidth = 1122 - 46;
-    const usableHeight = 794 - 70;
-    const olcek = Math.min(1, usableWidth / naturalSize.width, usableHeight / naturalSize.height);
-    container.style.setProperty('--print-zoom', olcek.toFixed(3));
+    const printStyles = [...document.styleSheets].flatMap(sheet => {
+        try {
+            return [...sheet.cssRules]
+                .filter(rule => rule instanceof CSSMediaRule && rule.conditionText === 'print')
+                .flatMap(rule => [...rule.cssRules].filter(child => !(child instanceof CSSPageRule)).map(child => child.cssText));
+        } catch (e) {
+            console.error('Yazdırma stili okunamadı', e);
+            return [];
+        }
+    });
+    if (!printStyles.length) {
+        console.error('Yazdırma stili bulunamadı; varsayılan baskı ölçeği kullanılıyor.');
+        return;
+    }
+    const temporaryStyle = document.createElement('style');
+    temporaryStyle.textContent = printStyles.join('\n') + '\n.container { width: 1076px !important; }';
+    document.head.appendChild(temporaryStyle);
+    try {
+        const naturalSize = container.getBoundingClientRect();
+        const usableHeight = 724;
+        const olcek = Math.min(1, usableHeight / naturalSize.height);
+        container.style.setProperty('--print-zoom', olcek.toFixed(3));
+    } finally {
+        temporaryStyle.remove();
+    }
 }
 
 // ============ MARKET VARDİYASI ============
@@ -1611,6 +1639,7 @@ function marketSaatOzeti(vardiyalar) {
 }
 
 function marketDegisti(mesaj) {
+    marketTaslak = true;
     marketTabloyuGoster(marketVardiyalarGuncel);
     $('marketKaydetBtn').style.display = 'inline-block';
     mesajGoster('marketKontrolMesaji', 'uyari', mesaj);
@@ -1810,14 +1839,15 @@ function marketIzinliDegistir(gun, yeniIzinliIsim, eskiIzinliIsim = undefined) {
 }
 
 async function marketTakvimOlustur(zorla = false, acilisKaydi = null, kayitBekleniyor = false) {
-    if (marketDuzenlemeModu) marketDuzenlemeModunuKapat();
     const { hafta, baslangic } = marketParametreleri();
     if (zorla !== true && zorla !== 'kullanici') {
         const kayitli = acilisKaydi || await takvimOku("guzelel_market_takvim", "market_takvimler", baslangic, hafta);
         const v = Array.isArray(kayitli) && kayitli.length ? marketNormalize(kayitli) : null;
         if (v) {
+            if (marketDuzenlemeModu) marketDuzenlemeModunuKapat();
             marketVardiyalarGuncel = v;
             marketSonBaslangic = baslangic; marketSonHafta = hafta;
+            marketTaslak = false;
             marketTabloyuGoster(v);
             $('marketTabloWrapper').style.display = 'block';
             const eksik = v.some(gun => [...marketIzinliler(gun), ...Object.values(marketAlanlari(gun)).flat()]
@@ -1835,14 +1865,15 @@ async function marketTakvimOlustur(zorla = false, acilisKaydi = null, kayitBekle
     }
     const sonuc = marketVardiyaOlustur(hafta, baslangic);
     if (sonuc.hata) {
-        marketVardiyalarGuncel = [];
-        $('marketTabloWrapper').style.display = 'none';
+        if (!marketVardiyalarGuncel.length) $('marketTabloWrapper').style.display = 'none';
         // Sayfa açılışında personel eksikse sessizce bekler; kullanıcı butona bastıysa uyarılır.
         if (marketPersoneller.length === 3 || zorla === 'kullanici') alert(sonuc.hata);
         return;
     }
+    if (marketDuzenlemeModu) marketDuzenlemeModunuKapat();
     marketVardiyalarGuncel = sonuc.vardiyalar;
     marketSonBaslangic = baslangic; marketSonHafta = hafta;
+    marketTaslak = true;
     marketTabloyuGoster(marketVardiyalarGuncel);
     $('marketTabloWrapper').style.display = 'block';
     const atanmayanlar = marketAtanmayanGeciciler(marketVardiyalarGuncel);
@@ -1855,6 +1886,7 @@ async function marketTakvimOlustur(zorla = false, acilisKaydi = null, kayitBekle
 function marketDuzenlemeModunuAc() {
     if (!marketVardiyalarGuncel.length) return;
     marketDuzenlemeOncesi = kopya(marketVardiyalarGuncel);
+    marketOncekiTaslak = marketTaslak;
     marketDuzenlemeModu = true;
     $('marketDuzenleBtn').style.display = 'none';
     $('marketKaydetBtn').style.display = 'inline-block';
@@ -1895,6 +1927,7 @@ async function marketDegisiklikleriKaydet() {
         return;
     }
     const bulutta = await marketTakvimiKaydet();
+    marketTaslak = false;
     marketDuzenlemeModunuKapat();
     mesajGoster('marketKontrolMesaji', bulutta && db ? 'basarili' : 'uyari',
         bulutta && db ? '✅ Değişiklikler onaylandı ve kaydedildi.' : '⚠️ Çizelge bu tarayıcıya kaydedildi, ancak buluta kaydedilemedi.');
@@ -1903,19 +1936,44 @@ async function marketDegisiklikleriKaydet() {
 async function marketDegisiklikleriIptal() {
     if (marketDuzenlemeOncesi) {
         marketVardiyalarGuncel = kopya(marketDuzenlemeOncesi).map(v => ({ ...v, tarih: new Date(v.tarih) }));
+        marketTaslak = marketOncekiTaslak;
     }
     marketDuzenlemeModunuKapat();
     mesajGoster('marketKontrolMesaji', 'uyari', '🔄 İptal edildi.');
 }
 
 // ============ BAŞLATMA ============
+async function donemSec(isMarket, yenidenOlustur) {
+    const taslak = isMarket ? marketTaslak || marketDuzenlemeModu : benzinTaslak || duzenlemeModu;
+    if (taslak && !confirm('Mevcut çizelgede kaydedilmemiş değişiklikler var. Başka bir çizelgeye geçerseniz bunlar kaybolur. Devam edilsin mi?')) return;
+    const { baslangic, adet } = isMarket
+        ? { baslangic: marketParametreleri().baslangic, adet: marketParametreleri().hafta }
+        : { baslangic: benzinlikParametreleri().baslangic, adet: benzinlikParametreleri().gunSayisi };
+    let kayit;
+    try {
+        kayit = await takvimOku(isMarket ? 'guzelel_market_takvim' : 'guzelel_takvim',
+            isMarket ? 'market_takvimler' : 'takvimler', baslangic, adet, true);
+    } catch (e) {
+        alert('Seçilen dönem buluttan kontrol edilemedi. Mevcut çizelge korunuyor; bağlantıyı kontrol edip tekrar deneyin.');
+        return;
+    }
+    if (!yenidenOlustur) {
+        if (!kayit) { alert('Seçilen başlangıç tarihi ve süre için kayıtlı çizelge bulunamadı. Mevcut çizelge korunuyor.'); return; }
+        if (isMarket) await marketTakvimOlustur(false, kayit);
+        else await takvimOlustur(false, kayit);
+        return;
+    }
+    if (kayit && !confirm('Bu tarih ve süre için kayıtlı bir çizelge var. Yeni çizelge oluşturulabilir; ancak Onayla ile kaydederseniz bu dönemin eski kaydının üzerine yazılır. Devam edilsin mi?')) return;
+    if (isMarket) await marketTakvimOlustur('kullanici');
+    else await takvimOlustur(true);
+}
+
 function olaylariBagla() {
     $('ekleBtn').addEventListener('click', personelEkle);
     $('izinEkleBtn').addEventListener('click', izinEkle);
     $('kuralEkleBtn').addEventListener('click', kuralEkle);
-    $('takvimOlusturBtn').addEventListener('click', () => {
-        if (!vardiyalarGuncel.length || confirm('Görüntülenen benzinlik çizelgesi yeniden oluşturulsun mu? Kaydetmediğiniz değişiklikler kaybolur.')) takvimOlustur(true);
-    });
+    $('takvimOlusturBtn').addEventListener('click', () => donemSec(false, true));
+    $('takvimYukleBtn').addEventListener('click', () => donemSec(false, false));
     $('excelIndirBtn').addEventListener('click', excelIndir);
     $('whatsappBtn').addEventListener('click', whatsappPaylas);
     $('duzenleBtn').addEventListener('click', duzenlemeModunuAc);
@@ -1929,9 +1987,8 @@ function olaylariBagla() {
     $('sifirlaBtn').addEventListener('click', sifirlaTumDegisiklikler);
 
     $('marketEkleBtn').addEventListener('click', marketPersonelEkle);
-    $('marketTakvimOlusturBtn').addEventListener('click', () => {
-        if (!marketVardiyalarGuncel.length || confirm('Görüntülenen market çizelgesi yeniden oluşturulsun mu? Kaydetmediğiniz değişiklikler kaybolur.')) marketTakvimOlustur('kullanici');
-    });
+    $('marketTakvimOlusturBtn').addEventListener('click', () => donemSec(true, true));
+    $('marketTakvimYukleBtn').addEventListener('click', () => donemSec(true, false));
     $('marketDuzenleBtn').addEventListener('click', marketDuzenlemeModunuAc);
     $('marketKaydetBtn').addEventListener('click', marketDegisiklikleriKaydet);
     $('marketIptalBtn').addEventListener('click', marketDegisiklikleriIptal);

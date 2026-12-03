@@ -426,7 +426,7 @@ button:hover {
     .btn-edit, .btn-save, .btn-cancel, .btn-excel, .btn-whatsapp, .btn-print, .btn-primary, .btn-secondary,
     .btn-duzenle, .btn-kaydet, .btn-iptal, .market-uyari, .kurallar-grid,
     .header-card .badge, .header-card .subtitle, .ara-ekle-btn, .ek-izinli-cikar, .ek-izinli-ekle-btn,
-    .ek-izinli-aciklama, .market-odunc-notu { display: none !important; }
+    .ek-izinli-baslik, .market-odunc-notu { display: none !important; }
     .header-card { display: block !important; background: none !important; padding: 0 0 2mm 0 !important; margin: 0 !important; text-align: center; }
     .header-card h1 { font-size: 10pt; color: black; justify-content: center; margin: 0; }
     #tabloKarti, .kart:has(.market-tablo-wrapper) {
@@ -486,6 +486,7 @@ button:hover {
     .market-vardiya-tablosu th:nth-child(4), .market-vardiya-tablosu td:nth-child(4) { width: 20%; }
     .market-vardiya-tablosu th:nth-child(5), .market-vardiya-tablosu td:nth-child(5) { width: 27%; }
     .benz-izinli-td small { display: block; font-size: 5.5pt; line-height: 1; }
+    .ek-izinli-etiket { background: none; color: black; padding: 0; margin: 0 2px; font-size: inherit; }
     .gece-hucre, .sabah-hucre, .aksam-hucre, .araSabah-hucre, .araAksam-hucre,
     .market-gece, .market-gunduz, .market-aksam, .tarih-hucre { background: none !important; }
     .personel-etiket, .market-personel-etiket {

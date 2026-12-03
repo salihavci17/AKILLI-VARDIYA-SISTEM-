@@ -45,11 +45,19 @@ test('normal günde izinli seçilir ve daha sonra kaldırılır', () => {
     assert.equal(vm.runInContext('marketVardiyalarGuncel[0].izinli', context), null);
 });
 
-test('aynı günde birden fazla market personeli izinli seçilip eski kayıt şemasına uyumlu kaydedilir', () => {
+test('birden fazla market izni geçici personelle 3 vardiyada tutulup kayda uyumlu olur', () => {
     const { context } = uygulama();
-    vm.runInContext("marketIzinliDegistir(0, 'A'); marketIzinliDegistir(0, 'B', null)", context);
+    vm.runInContext(`
+        marketPersoneller.push(
+            {isim:'G1', cinsiyet:'E', yetkinlik:'ikisi_de', gecici:true, baslangic:'2026-11-18', bitis:'2026-11-18'},
+            {isim:'G2', cinsiyet:'E', yetkinlik:'ikisi_de', gecici:true, baslangic:'2026-11-18', bitis:'2026-11-18'}
+        );
+        marketIzinliDegistir(0, 'A');
+        marketIzinliDegistir(0, 'B', null);
+    `, context);
     assert.equal(vm.runInContext('marketIzinliler(marketVardiyalarGuncel[0]).map(p => p.isim).join(",")', context), 'A,B');
-    assert.equal(vm.runInContext('Object.values(marketAlanlari(marketVardiyalarGuncel[0])).flat().filter(Boolean).length', context), 1);
+    assert.equal(vm.runInContext('marketVardiyalarGuncel[0].tip', context), 'normal');
+    assert.equal(vm.runInContext('Object.values(marketAlanlari(marketVardiyalarGuncel[0])).flat().filter(Boolean).length', context), 3);
     context.roundTrip = vm.runInContext('marketNormalize(marketKayitVerisi())', context);
     assert.equal(vm.runInContext('marketIzinliler(roundTrip[0]).map(p => p.isim).join(",")', context), 'A,B');
 });
@@ -59,6 +67,13 @@ test('eksik vardiya, yedekle tamamlanmadan kaydedilmez', async () => {
     vm.runInContext("marketIzinliDegistir(0, 'A'); marketIzinliDegistir(0, 'B', null)", context);
     await vm.runInContext('marketDegisiklikleriKaydet()', context);
     assert.match(mesajlar.at(-1), /boş vardiya var/);
+});
+
+test('market çizelgesi 3 kişilik vardiyaya tamamlanmadan kaydedilmez', async () => {
+    const { context, mesajlar } = uygulama();
+    vm.runInContext("marketIzinliDegistir(0, 'A')", context);
+    await vm.runInContext('marketDegisiklikleriKaydet()', context);
+    assert.match(mesajlar.at(-1), /üç kişilik 8 saatlik vardiyaya tamamlanmadan/);
 });
 
 test('eski kayıtlı market dönemi başlangıç tarihiyle bulunur', () => {
@@ -198,13 +213,25 @@ test('market dönemi oluşturulamazsa düzenleme ve kaydedilmemiş değişiklik 
     assert.equal(vm.runInContext('marketVardiyalarGuncel[0].gece8[0].isim', context), 'C');
 });
 
+test('market-only generation does not show two-person leave shifts', async () => {
+    const { context, elemanlar } = uygulama();
+    vm.runInContext(`
+        marketParametreleri = () => ({hafta:1, baslangic:new Date(2026, 10, 16)});
+        takvimOku = async () => null;
+        marketSonucOnce = marketVardiyalarGuncel;
+    `, context);
+    await vm.runInContext('marketTakvimOlustur()', context);
+    assert.equal(vm.runInContext('marketVardiyalarGuncel.length', context), 1);
+    assert.equal(elemanlar.get('marketTabloWrapper').style.display, 'none');
+    assert.match(elemanlar.get('marketKontrolMesaji').innerHTML, /3 kişiyle tamamlanamadı/);
+});
+
 test('izinli değiştirilirken mevcut ödünç personel korunur', () => {
     const { context } = uygulama();
     vm.runInContext(`
         personeller = [{isim:'D', cinsiyet:'E', yetkinlik:'hepsi', marketGorevli:true, marketYetkinlik:'ikisi_de'}];
-        vardiyalarGuncel = [-1,0,1].map(n => ({tarih:gunEkle(tarih,n), gece:[], sabah:[], aksam:[]}));
+        vardiyalarGuncel = [-1,0,1].map(n => ({tarih:gunEkle(tarih,n), gece:[], sabah:[], aksam:[], yedek:['D']}));
         marketIzinliDegistir(0, 'A');
-        marketOduncEkle(0, personeller[0]);
         marketIzinliDegistir(0, 'B');
     `, context);
     assert.equal(vm.runInContext('marketVardiyalarGuncel[0].izinli.isim', context), 'B');

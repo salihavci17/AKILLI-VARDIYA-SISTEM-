@@ -39,7 +39,7 @@ function uygulama() {
     return { context, mesajlar, elemanlar };
 }
 
-test('ödünç düğmesi düzenleme açılmadan 12 saatlik günlerde görünür', () => {
+test('ödünç düğmesi üç kişiyle tamamlanmamış market izin günlerinde görünür', () => {
     const { context, elemanlar } = uygulama();
     vm.runInContext('marketTabloyuGoster(marketVardiyalarGuncel)', context);
     assert.match(elemanlar.get('marketTabloAlan').innerHTML, /Benzinlikten ödünç ekle/);
@@ -102,10 +102,13 @@ test('benzinlikte aynı gün çalışan veya komşu vardiyaya göre dinlenemeyen
     assert.equal(vm.runInContext('marketOduncYerlesimi(0, personeller[0])', context), null);
 });
 
-test('benzinlik günleri eksikse ödünç menüsü açıkça uyarır', () => {
+test('ödünç menüsü yalnızca seçilen günün benzinlik çizelgesi olmasını gerektirir', () => {
     const { context, mesajlar } = uygulama();
-    vm.runInContext('vardiyalarGuncel.pop(); marketOduncEkleDropdown({ dataset: { gun: "0" } })', context);
-    assert.match(mesajlar[0], /önceki ve sonraki günü kapsayan benzinlik vardiyası/);
+    vm.runInContext('vardiyalarGuncel.pop(); menuAc = (_anchor, secenekler) => { sonMenu = secenekler; }; marketOduncEkleDropdown({ dataset: { gun: "0" } })', context);
+    assert.equal(vm.runInContext('sonMenu.map(x => x.metin).join("|")', context), '➕ D (benzinlik)');
+    assert.equal(mesajlar.length, 0);
+    vm.runInContext('vardiyalarGuncel = vardiyalarGuncel.filter(v => tarihAnahtar(v.tarih) !== tarihAnahtar(marketVardiyalarGuncel[0].tarih)); marketOduncEkleDropdown({ dataset: { gun: "0" } })', context);
+    assert.match(mesajlar[0], /seçilen gün için benzinlik vardiyası/);
 });
 
 test('sonraki market gününün dinlenme kuralı ve kayıtlı ödünç korunur', () => {
@@ -125,11 +128,12 @@ test('sonraki market gününün dinlenme kuralı ve kayıtlı ödünç korunur',
     assert.equal(vm.runInContext("marketNormalize(marketKayitVerisi())[0].tip", context), 'normal');
 });
 
-test('ödünç kaldırılınca iki kişilik izin günü geri gelir', () => {
-    const { context } = uygulama();
+test('ödünç kaldırılamazsa market vardiyası iki kişiye düşürülmez', () => {
+    const { context, mesajlar } = uygulama();
     vm.runInContext('marketOduncEkle(0, personeller[0]); marketOduncKaldir(0)', context);
-    assert.equal(vm.runInContext('marketVardiyalarGuncel[0].tip', context), 'izin_gunu');
-    assert.equal(vm.runInContext('Object.keys(marketOduncHaritasi(marketVardiyalarGuncel[0].tarih)).length', context), 0);
+    assert.equal(vm.runInContext('marketVardiyalarGuncel[0].tip', context), 'normal');
+    assert.equal(vm.runInContext('Object.keys(marketOduncHaritasi(marketVardiyalarGuncel[0].tarih)).length', context), 1);
+    assert.match(mesajlar.at(-1), /üç kişilik vardiya/);
 });
 
 test('birden fazla market izni, birden fazla uygun benzinlik yedeğiyle kapatılabilir', () => {

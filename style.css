@@ -494,8 +494,8 @@ button:hover {
     .vardiya-tablosu th:nth-child(3), .vardiya-tablosu td:nth-child(3),
     .vardiya-tablosu th:nth-child(4), .vardiya-tablosu td:nth-child(4),
     .vardiya-tablosu th:nth-child(5), .vardiya-tablosu td:nth-child(5),
-    .vardiya-tablosu th:nth-child(6), .vardiya-tablosu td:nth-child(6) { width: 10%; }
-    .vardiya-tablosu th:nth-child(7), .vardiya-tablosu td:nth-child(7) { width: 38%; }
+    .vardiya-tablosu th:nth-child(6), .vardiya-tablosu td:nth-child(6) { width: 12%; }
+    .vardiya-tablosu th:nth-child(7), .vardiya-tablosu td:nth-child(7) { width: 28%; }
     .market-vardiya-tablosu th:nth-child(1), .market-vardiya-tablosu td:nth-child(1) { width: 13%; }
     .market-vardiya-tablosu th:nth-child(2), .market-vardiya-tablosu td:nth-child(2),
     .market-vardiya-tablosu th:nth-child(3), .market-vardiya-tablosu td:nth-child(3),
@@ -513,7 +513,11 @@ button:hover {
         font-size: 10pt !important;
         line-height: 1.15;
         font-weight: normal;
-        display: inline;
+        display: inline-block;
+        max-width: 100%;
+        margin: 0 0.5mm !important;
+        overflow-wrap: anywhere;
+        vertical-align: middle;
         border: none;
     }
     .personel-etiket.erkek, .personel-etiket.kadin, .personel-etiket.izin,

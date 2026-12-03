@@ -63,6 +63,42 @@ test('print hides annual leave and uses readable, taller schedule rows', () => {
     assert.match(styles, /font-size:\s*10pt !important;/);
 });
 
+test('print wraps staff names and keeps all seven daily rows in both schedules', () => {
+    assert.match(styles, /\.personel-etiket, \.market-personel-etiket \{[\s\S]*display:\s*inline-block;[\s\S]*max-width:\s*100%;[\s\S]*overflow-wrap:\s*anywhere;/);
+    assert.match(styles, /\.table-container, \.market-tablo-wrapper \{[^}]*overflow:\s*visible/);
+    assert.match(styles, /\.vardiya-tablosu tr, \.market-vardiya-tablosu tr \{[^}]*break-inside:\s*avoid/);
+
+    const elemanlar = new Map();
+    const document = {
+        getElementById(id) {
+            if (!elemanlar.has(id)) elemanlar.set(id, { innerHTML: '', style: {} });
+            return elemanlar.get(id);
+        },
+        querySelectorAll: () => []
+    };
+    const context = vm.createContext({ document, window: { addEventListener() {} }, console });
+    vm.runInContext(script, context);
+    vm.runInContext(`
+        duzenlemeModu = false;
+        marketDuzenlemeModu = false;
+        etiket = () => '';
+        tarihEtiketi = () => 'Tarih';
+        gunlukDinlenmeDurumu = () => ({ haftalikIzinliler: [], ekIzinliler: [], yedek: [], yillik: [] });
+        marketSaatOzeti = () => '';
+        marketIzinliler = () => [];
+        marketUcVardiyaTam = () => true;
+        marketEtiket = () => '';
+        const haftaninGunleri = Array.from({ length: 7 }, (_, index) => new Date(2026, 11, 7 + index));
+        tabloyuGoster(haftaninGunleri.map(tarih => ({ tarih })));
+        marketTabloyuGoster(haftaninGunleri.map(tarih => ({
+            tarih, tip: 'normal', gece8: [], sabah8: [], aksam8: []
+        })));
+    `, context);
+
+    assert.equal((elemanlar.get('tabloAlan').innerHTML.match(/<tr data-gun=/g) || []).length, 7);
+    assert.equal((elemanlar.get('marketTabloAlan').innerHTML.match(/<tr data-market-gun=/g) || []).length, 7);
+});
+
 test('only one period and one combined create/load action is exposed', () => {
     assert.equal((page.match(/id="[^"]*TakvimOlusturBtn"/g) || []).length, 1);
     assert.equal((page.match(/id="[^"]*TakvimYukleBtn"/g) || []).length, 1);

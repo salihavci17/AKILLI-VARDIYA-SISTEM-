@@ -1444,18 +1444,22 @@ function ortakOduncGunleriniOlustur(gunSayisi, baslangic, adaySirasi) {
             || marketYetkin({ yetkinlik: p.marketYetkinlik || 'ikisi_de' }, 'gunduz')))
         .sort((a, b) => adaySirasi.indexOf(a.isim) - adaySirasi.indexOf(b.isim));
     const siradaki = {};
+    const haftalikAtamalar = {};
     const plan = {};
     for (const v of marketVardiyalarGuncel) {
         const ofset = tarihSirasi(v.tarih) - tarihSirasi(baslangic);
         if (ofset < 0 || ofset >= gunSayisi || v.tip !== 'izin_gunu') continue;
         const tarih = new Date(v.tarih);
         const hafta = Math.floor(ofset / 7);
-        const kullanilan = siradaki[hafta] || (siradaki[hafta] = new Set());
-        const uygunlar = adaylar.filter(p => !kullanilan.has(p.isim) && !izinKontrol(p.isim, tarih));
+        const sayac = haftalikAtamalar[hafta] || (haftalikAtamalar[hafta] = {});
+        const uygunlar = adaylar.filter(p => !izinKontrol(p.isim, tarih)
+            && (sayac[p.isim] || 0) < 6);
         if (!uygunlar.length) continue;
-        const aday = uygunlar[0];
+        const sira = siradaki[hafta] || 0;
+        const aday = uygunlar[sira % uygunlar.length];
         plan[tarihAnahtar(tarih)] = aday.isim;
-        kullanilan.add(aday.isim);
+        siradaki[hafta] = sira + 1;
+        sayac[aday.isim] = (sayac[aday.isim] || 0) + 1;
     }
     return plan;
 }

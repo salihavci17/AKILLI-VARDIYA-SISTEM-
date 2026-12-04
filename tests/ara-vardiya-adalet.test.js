@@ -818,6 +818,83 @@ test('uygun ödünç personel yoksa ortak çizelge değiştirilmeden açıklayı
     assert.equal(vm.runInContext('marketVardiyalarGuncel[1].gecePersonel.isim', context), 'M1');
 });
 
+test('market izin dönüşünde sabit gece taslağı engel olursa sonraki gün yeniden planlanır', () => {
+    const context = uygulama();
+    personelSayisi(context, 2, 0);
+    vm.runInContext(`
+        personeller.forEach(p => { p.marketGorevli = true; p.marketYetkinlik = 'ikisi_de'; });
+        marketPersoneller = ['M0','M1','M2'].map(isim =>
+            ({isim, cinsiyet:'E', yetkinlik:'ikisi_de'}));
+        marketSonBaslangic = new Date(2026, 11, 8);
+        marketVardiyalarGuncel = [
+            {tarih:new Date(2026, 11, 8), tip:'izin_gunu',
+                gecePersonel:marketPersoneller[1], gunduzPersonel:marketPersoneller[2],
+                izinli:marketPersoneller[0]},
+            {tarih:new Date(2026, 11, 9), tip:'normal', gece8:[marketPersoneller[0]],
+                sabah8:[marketPersoneller[1]], aksam8:[marketPersoneller[2]], izinli:null}
+        ];
+        var orijinalMarket = marketVardiyalarGuncel.slice();
+        var benzinTest = () => {
+            const benzin = marketVardiyalarGuncel.map(v => ({
+                tarih:v.tarih, gece:[], sabah:[], aksam:[], araSabah:[], araAksam:[], izinli:[]
+            }));
+            const hata = ortakDinlenmeHatasi(benzin, marketVardiyalarGuncel, marketSonBaslangic);
+            return hata ? {hata} : {vardiyalar:benzin};
+        };
+    `, context);
+    const eski = vm.runInContext("ortakMarketOduncleriniUygula({'2026-12-08':'E0'}, false, {}, benzinTest)", context);
+    assert.ok(eski.hata);
+    const yeni = vm.runInContext('ortakMarketYenidenPlanla(orijinalMarket, marketSonBaslangic, {}, benzinTest)', context);
+    assert.equal(yeni.hata, null);
+    assert.ok(vm.runInContext('marketVardiyalarGuncel.every(marketUcVardiyaTam)', context));
+    assert.notEqual(vm.runInContext('marketVardiyalarGuncel[1].gece8[0].isim', context), 'M0');
+    assert.equal(vm.runInContext('ortakDinlenmeHatasi', context)(yeni.benzinSonuc.vardiyalar,
+        vm.runInContext('marketVardiyalarGuncel', context), vm.runInContext('marketSonBaslangic', context)), null);
+});
+
+test('iki market adayıyla birleşik plan sabit taslağı yeniden düzenleyerek oluşturulur', async () => {
+    const context = uygulama();
+    const alerts = [];
+    context.alert = message => alerts.push(message);
+    context.confirm = () => true;
+    personelSayisi(context, 12, 0);
+    vm.runInContext(`
+        personeller.slice(0, 2).forEach(p => { p.marketGorevli = true; p.marketYetkinlik = 'ikisi_de'; });
+        marketPersoneller = ['M0','M1','M2'].map(isim =>
+            ({isim, cinsiyet:'E', yetkinlik:'ikisi_de'}));
+        $('baslangicTarihi').value = '2026-12-07';
+        $('gunSayisi').value = '7';
+        $('hafizaKullan').value = 'hayir';
+        marketVardiyaOlustur = (_hafta, baslangic) => ({
+            izinGunleri:{M0:1,M1:3,M2:5}, oncekiDonemVardiyasi:{},
+            vardiyalar:Array.from({length:7}, (_, i) => {
+                const tarih = gunEkle(baslangic, i);
+                const izin = [0,2,4].indexOf(i);
+                if (izin !== -1) {
+                    const calisanlar = marketPersoneller.filter((_, n) => n !== izin);
+                    return {tarih, tip:'izin_gunu', gecePersonel:calisanlar[0],
+                        gunduzPersonel:calisanlar[1], izinli:marketPersoneller[izin]};
+                }
+                return {tarih, tip:'normal', gece8:[marketPersoneller[0]],
+                    sabah8:[marketPersoneller[1]], aksam8:[marketPersoneller[2]], izinli:null};
+            })
+        });
+        var yenidenPlanlandi = false;
+        ortakMarketYenidenPlanla = ((fn) => (...args) => { yenidenPlanlandi = true; return fn(...args); })(ortakMarketYenidenPlanla);
+        takvimiGoster = () => {};
+        marketTabloyuGoster = () => {};
+    `, context);
+    await vm.runInContext('ortakTakvimOlustur()', context);
+    assert.deepEqual(alerts, []);
+    assert.equal(vm.runInContext('yenidenPlanlandi', context), true);
+    assert.equal(vm.runInContext('vardiyalarGuncel.length', context), 7);
+    assert.ok(vm.runInContext('marketVardiyalarGuncel.every(marketUcVardiyaTam)', context));
+    assert.equal(vm.runInContext('ortakDinlenmeHatasi(vardiyalarGuncel, marketVardiyalarGuncel, new Date(2026, 11, 7))', context), null);
+    for (const isim of vm.runInContext('personeller.map(p => p.isim)', context)) {
+        assert.equal(vm.runInContext(`vardiyalarGuncel.filter(v => haftalikIzinIsimleri(v).includes(${JSON.stringify(isim)})).length`, context), 1);
+    }
+});
+
 test('joint generation reuses the selected backup pool and preserves rest across all market leave days', async () => {
     const context = uygulama();
     const alerts = [];

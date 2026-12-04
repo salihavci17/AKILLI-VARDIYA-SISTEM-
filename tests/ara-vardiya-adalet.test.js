@@ -111,7 +111,7 @@ test('haftada herkes bir kez izin alır; yeterli kapasitede ikinci izin başka p
             if (gun.haftalikIzinliler.length === 2) {
                 const [ilk, ikinci] = gun.haftalikIzinliler.map(isim =>
                     vm.runInContext(`personelBul(${JSON.stringify(isim)}).cinsiyet`, context));
-                assert.notEqual(ilk, ikinci);
+                assert.ok(!(ilk === 'K' && ikinci === 'K'));
             }
         }
         assert.ok(Object.values(izinSayilari).every(sayi => sayi === 1));
@@ -313,21 +313,34 @@ test('08:00-16:00 çalışanı uygunsa ertesi günün 00:00-08:00 vardiyasına �
     }
 });
 
-test('iki kişilik haftalık izin daima bir kadın ve bir erkekten oluşur; uygun eşleşme yoksa plan kurulmaz', () => {
+test('8 erkek ve 4 kadınla herkes haftalık izin alır ve iki kadın aynı güne gelmez', () => {
     const context = uygulama();
     personelSayisi(context, 8, 4);
     const sonuc = vm.runInContext('vardiyaOlusturYeni(7, new Date(2026, 10, 16), false, 10)', context);
-    assert.match(sonuc.hata, /iki kişilik izinleri bir kadın \+ bir erkek/);
-    assert.equal(sonuc.hataKodu, 'haftalik-izin-cinsiyet');
-    assert.equal(sonuc.vardiyalar, undefined);
+    assert.equal(sonuc.hata, undefined);
+    assert.equal(sonuc.vardiyalar.length, 7);
+    assert.ok(sonuc.vardiyalar.every(gun => gun.haftalikIzinliler.length === 1
+        || gun.haftalikIzinliler.length === 2));
+    for (const personel of vm.runInContext('personeller', context)) {
+        assert.equal(sonuc.vardiyalar.filter(gun => gun.haftalikIzinliler.includes(personel.isim)).length, 1);
+    }
+    for (const gun of sonuc.vardiyalar) {
+        if (gun.haftalikIzinliler.length !== 2) continue;
+        const cinsiyetler = gun.haftalikIzinliler.map(isim =>
+            vm.runInContext(`personelBul(${JSON.stringify(isim)}).cinsiyet`, context));
+        assert.ok(!(cinsiyetler[0] === 'K' && cinsiyetler[1] === 'K'));
+    }
+    assert.ok(sonuc.vardiyalar.some(gun => gun.haftalikIzinliler.length === 2
+        && gun.haftalikIzinliler.every(isim =>
+            vm.runInContext(`personelBul(${JSON.stringify(isim)}).cinsiyet === 'E'`, context))));
 });
 
-test('uygun cinsiyet dengesi yoksa ortak plan izinleri açıkça reddeder', async () => {
+test('haftada erkek sayısı yetersizse iki kadın aynı gün izne düşeceği için uyarı verir', async () => {
     const context = uygulama();
     const alerts = [];
     context.alert = message => alerts.push(message);
     context.confirm = () => true;
-    personelSayisi(context, 8, 4);
+    personelSayisi(context, 2, 10);
     vm.runInContext(`
         marketPersoneller = ['M0','M1','M2'].map(isim =>
             ({isim, cinsiyet:'E', yetkinlik:'ikisi_de', izinTercihi:null}));
@@ -349,27 +362,27 @@ test('uygun cinsiyet dengesi yoksa ortak plan izinleri açıkça reddeder', asyn
         marketTabloyuGoster = () => {};
     `, context);
     await vm.runInContext('ortakTakvimOlustur()', context);
-    assert.match(alerts.at(-1), /iki kişilik izinleri bir kadın \+ bir erkek/);
+    assert.match(alerts.at(-1), /aynı gün iki kadın izinli olmadan/);
     assert.equal(vm.runInContext('vardiyalarGuncel.length', context), 0);
 });
 
-test('elle güncelleme iki erkek izinli yerine karşı cinsten uygun personeli seçer', () => {
+test('elle güncelleme iki kadın izinli yerine erkek personeli seçer', () => {
     const context = uygulama();
-    personelSayisi(context, 2, 1);
+    personelSayisi(context, 2, 2);
     vm.runInContext(`
         vardiyalarGuncel = [{
             tarih:new Date(2026, 10, 19), gece:[], araSabah:[], sabah:[], araAksam:[], aksam:[],
-            haftalikIzinli:'E0', haftalikIzinliler:['E0','E1'], ekIzinliler:[], izinli:['E0','E1']
+            haftalikIzinli:'K0', haftalikIzinliler:['K0','K1'], ekIzinliler:[], izinli:['K0','K1']
         }];
         const basarili = haftalikIzinGuncelle(vardiyalarGuncel[0]);
     `, context);
     assert.equal(vm.runInContext('basarili', context), true);
     const names = vm.runInContext('vardiyalarGuncel[0].haftalikIzinliler', context);
     assert.equal(names.length, 2);
-    assert.notEqual(
-        vm.runInContext(`personelBul(${JSON.stringify(names[0])}).cinsiyet`, context),
-        vm.runInContext(`personelBul(${JSON.stringify(names[1])}).cinsiyet`, context)
-    );
+    const cinsiyetler = names.map(name =>
+        vm.runInContext(`personelBul(${JSON.stringify(name)}).cinsiyet`, context));
+    assert.ok(!(cinsiyetler[0] === 'K' && cinsiyetler[1] === 'K'));
+    assert.ok(cinsiyetler.includes('E'));
 });
 
 test('yıllık izin haftalık izinden ayrı kalır ve elle ara vardiyaya yalnız uygun kadın eklenir', () => {
@@ -765,12 +778,12 @@ test('iki haftalık ortak planda herkes haftada bir izin alır ve boşta persone
     }
     for (const v of vm.runInContext('vardiyalarGuncel', context)) {
         if (v.haftalikIzinliler.length === 2) {
-            assert.equal(vm.runInContext(`personelBul(${JSON.stringify(v.haftalikIzinliler[0])}).cinsiyet !== personelBul(${JSON.stringify(v.haftalikIzinliler[1])}).cinsiyet`, context), true);
+            assert.equal(vm.runInContext(`!(personelBul(${JSON.stringify(v.haftalikIzinliler[0])}).cinsiyet === 'K' && personelBul(${JSON.stringify(v.haftalikIzinliler[1])}).cinsiyet === 'K')`, context), true);
         }
     }
 });
 
-test('ilk otomatik izin planı kurulamazsa başka gün denenir', async () => {
+test('ilk 12 otomatik market izin planı kurulamazsa sonraki planlar da denenir', async () => {
     const context = uygulama();
     const alerts = [];
     context.alert = message => alerts.push(message);
@@ -783,10 +796,10 @@ test('ilk otomatik izin planı kurulamazsa başka gün denenir', async () => {
             {isim:'M1', cinsiyet:'E', yetkinlik:'ikisi_de', izinTercihi:null},
             {isim:'M2', cinsiyet:'E', yetkinlik:'ikisi_de', izinTercihi:null}
         ];
-        let denenenIzinler = [];
+        let denemeSayisi = 0;
         marketVardiyaOlustur = ((uret) => (hafta, baslangic, izinGunleri) => {
-            denenenIzinler.push(izinGunleri.M0);
-            return izinGunleri.M0 !== 1 ? uret(hafta, baslangic, izinGunleri)
+            denemeSayisi++;
+            return denemeSayisi > 12 ? uret(hafta, baslangic, izinGunleri)
                 : {hata:'Bu izin planı kurulamıyor.'};
         })(marketVardiyaOlustur);
         $('baslangicTarihi').value = '2026-12-07';
@@ -797,8 +810,7 @@ test('ilk otomatik izin planı kurulamazsa başka gün denenir', async () => {
     `, context);
     await vm.runInContext('ortakTakvimOlustur()', context);
     assert.deepEqual(alerts, []);
-    assert.ok(vm.runInContext('denenenIzinler.length > 1', context));
-    assert.notEqual(vm.runInContext("marketVardiyalarGuncel.find(v => marketIzinliler(v).some(p => p.isim === 'M0')).tarih.getDay()", context), 1);
+    assert.ok(vm.runInContext('denemeSayisi > 12', context));
     assert.ok(vm.runInContext('marketVardiyalarGuncel.every(marketUcVardiyaTam)', context));
     assert.equal(vm.runInContext('ortakDinlenmeHatasi(vardiyalarGuncel, marketVardiyalarGuncel, new Date(2026, 11, 7))', context), null);
 });
@@ -839,13 +851,12 @@ test('fotoğraftaki market yetkinlikleriyle izin dönüşünde gündüze izin ve
     context.confirm = () => true;
     vm.runInContext(`
         personeller = [
-            ...['SİNAN','SABRİ','ALİ','OKAN','HÜSEYİN','FUAT'].map(isim =>
+            ...['SİNAN','SABRİ','ALİ','OKAN','HÜSEYİN','FUAT','FUAT GAZİ'].map(isim =>
                 ({isim, cinsiyet:'E', yetkinlik:'hepsi'})),
             {isim:'MEHMET', cinsiyet:'E', yetkinlik:'hepsi', marketGorevli:true, marketYetkinlik:'ikisi_de'},
             ...['GÜLCAN','NESİBE'].map(isim => ({isim, cinsiyet:'K', yetkinlik:'hepsi'})),
             {isim:'YONCA', cinsiyet:'K', yetkinlik:'sabah_aksam'},
-            {isim:'ÖZLEM', cinsiyet:'K', yetkinlik:'sabah_aksam', marketGorevli:true, marketYetkinlik:'sadece_gunduz'},
-            {isim:'EK PERSONEL', cinsiyet:'K', yetkinlik:'hepsi'}
+            {isim:'ÖZLEM', cinsiyet:'K', yetkinlik:'sabah_aksam', marketGorevli:true, marketYetkinlik:'sadece_gunduz'}
         ];
         marketPersoneller = [
             {isim:'HAŞİM', cinsiyet:'E', yetkinlik:'sadece_gece', izinTercihi:null, izinDonusuGunduz:true},
@@ -1216,7 +1227,7 @@ test('joint generation does not leave two-person market shifts when no eligible 
         marketTabloyuGoster = () => {};
     `, context);
     await vm.runInContext('ortakTakvimOlustur()', context);
-    assert.match(alerts.at(-1), /İki kişilik market vardiyası oluşturulmadı/);
+    assert.match(alerts.at(-1), /Tüm otomatik market izin günü seçenekleri denendi/);
     assert.equal(vm.runInContext('vardiyalarGuncel[0].gece[0]', context), 'ESKİ');
     assert.equal(vm.runInContext('marketVardiyalarGuncel.length', context), 1);
 });

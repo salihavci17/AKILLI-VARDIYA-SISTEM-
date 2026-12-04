@@ -159,7 +159,7 @@ function benzinVardiyaGecisiUygun(oncekiVardiya, sonrakiVardiya) {
 function haftalikIzinCinsiyetleriUygun(isimler) {
     if (isimler.length !== 2) return true;
     const ilk = personelBul(isimler[0]), ikinci = personelBul(isimler[1]);
-    return !!ilk && !!ikinci && ilk.cinsiyet !== ikinci.cinsiyet;
+    return !!ilk && !!ikinci && !(ilk.cinsiyet === 'K' && ikinci.cinsiyet === 'K');
 }
 
 function gundekiVardiya(v, isim) {
@@ -520,22 +520,22 @@ function haftalikIzinGuncelle(v, tercih) {
         || uygunlar.find(p => p.isim === (v.izinli || [])[0]);
     if (digerHaftalikIzinliler.length === 1) {
         const diger = personelBul(digerHaftalikIzinliler[0]);
-        const karsitCinsiyet = uygunlar.filter(p => !diger || p.cinsiyet !== diger.cinsiyet);
-        if (!karsitCinsiyet.length) return false;
-        if (!haftalikIzinli || haftalikIzinli.cinsiyet === diger?.cinsiyet) {
-            haftalikIzinli = karsitCinsiyet.find(p => p.isim === tercih)
-                || karsitCinsiyet.find(p => p.isim === v.haftalikIzinli)
-                || karsitCinsiyet.find(p => p.isim === (v.izinli || [])[0]);
+        const izinAdaylari = uygunlar.filter(p => !(diger?.cinsiyet === 'K' && p.cinsiyet === 'K'));
+        if (!izinAdaylari.length) return false;
+        if (!haftalikIzinli || (diger?.cinsiyet === 'K' && haftalikIzinli.cinsiyet === 'K')) {
+            haftalikIzinli = izinAdaylari.find(p => p.isim === tercih)
+                || izinAdaylari.find(p => p.isim === v.haftalikIzinli)
+                || izinAdaylari.find(p => p.isim === (v.izinli || [])[0]);
         }
-        if (!haftalikIzinli || haftalikIzinli.cinsiyet === diger?.cinsiyet) {
+        if (!haftalikIzinli || (diger?.cinsiyet === 'K' && haftalikIzinli.cinsiyet === 'K')) {
             const izinSayisi = Object.fromEntries(personeller.map(p => [p.isim, 0]));
             for (const gun of vardiyalarGuncel) {
                 for (const isim of haftalikIzinIsimleri(gun)) {
                     if (isim in izinSayisi) izinSayisi[isim]++;
                 }
             }
-            karsitCinsiyet.sort((a, b) => izinSayisi[a.isim] - izinSayisi[b.isim] || a.isim.localeCompare(b.isim, 'tr'));
-            haftalikIzinli = karsitCinsiyet[0];
+            izinAdaylari.sort((a, b) => izinSayisi[a.isim] - izinSayisi[b.isim] || a.isim.localeCompare(b.isim, 'tr'));
+            haftalikIzinli = izinAdaylari[0];
         }
     }
     if (!haftalikIzinli) {
@@ -622,14 +622,10 @@ function haftalikIzinPlani(tarihler, rng) {
         if (hedef < hafta.length || hedef > hafta.length * 2) {
             return { hata: `${tarihEtiketi(hafta[0])} başlayan dönemde kişi başına bir ve günde 1–2 haftalık izin dağıtılamıyor.` };
         }
-        const cinsiyetSayilari = adaylar.reduce((sayilar, a) => {
-            if (a.p.cinsiyet === 'K') sayilar.kadin++;
-            else if (a.p.cinsiyet === 'E') sayilar.erkek++;
-            return sayilar;
-        }, { kadin: 0, erkek: 0 });
-        if (hedef - hafta.length > Math.min(cinsiyetSayilari.kadin, cinsiyetSayilari.erkek)) {
+        const erkekSayisi = adaylar.filter(a => a.p.cinsiyet === 'E').length;
+        if (hedef - hafta.length > Math.min(erkekSayisi, Math.floor(hedef / 2))) {
             return {
-                hata: `${tarihEtiketi(hafta[0])} başlayan haftada herkesin haftalık iznini koruyup iki kişilik izinleri bir kadın + bir erkek olarak dağıtmak mümkün değil.`,
+                hata: `${tarihEtiketi(hafta[0])} başlayan haftada herkesin haftalık iznini koruyup aynı gün iki kadın izinli olmadan dağıtmak mümkün değil.`,
                 hataKodu: 'haftalik-izin-cinsiyet'
             };
         }
@@ -644,7 +640,7 @@ function haftalikIzinPlani(tarihler, rng) {
                     || plan[bas + x.i].length - plan[bas + y.i].length || x.sira - y.sira);
             for (const gun of gunler) {
                 const izinliler = plan[bas + gun.i];
-                if (izinliler.length && personelBul(izinliler[0]).cinsiyet === a.p.cinsiyet) continue;
+                if (izinliler.length && personelBul(izinliler[0]).cinsiyet === 'K' && a.p.cinsiyet === 'K') continue;
                 izinliler.push(a.p.isim);
                 if (sec(i + 1, sayi + 1)) return true;
                 izinliler.pop();
@@ -1186,7 +1182,7 @@ function vardiyaListesiDogrula(gun, vardiya, yeniListe) {
     const yarin = vardiyalarGuncel[gun + 1] || null;
     const ekIzinliler = ekIzinliIsimleri(v);
     if (!haftalikIzinCinsiyetleriUygun(haftalikIzinIsimleri(v))) {
-        return 'İki kişilik haftalık izinde bir kadın ve bir erkek bulunmalıdır.';
+        return 'İki kadın aynı gün haftalık izinli olamaz; ikili izinlerden biri erkek olmalıdır.';
     }
     const diger = vardiyaTipleri.filter(t => t !== vardiya).flatMap(t => v[t] || []);
     if (vardiya !== 'sabah' && vardiya !== 'aksam' && yeniListe.length > KAPASITE[vardiya]) {
@@ -2442,7 +2438,7 @@ async function ortakTakvimOlustur() {
     const siraliIzinPlanlari = [];
     const kalanPlanlar = izinSecimi.planlar.slice();
     const kullanilanGunler = {};
-    while (kalanPlanlar.length && siraliIzinPlanlari.length < 12) {
+    while (kalanPlanlar.length) {
         let en = 0, enAz = Infinity;
         for (let i = 0; i < kalanPlanlar.length; i++) {
             const tekrar = Object.entries(kalanPlanlar[i]).reduce((sum, [isim, gun]) =>
@@ -2518,9 +2514,7 @@ async function ortakTakvimOlustur() {
         benzinTaslak = oncekiBenzinTaslak;
         const hata = oduncHatasi
             || `${tarihEtiketi(eksikUcuncu?.tarih || baslangic)} günü için ortak vardiya kurallara uygun oluşturulamadı.`;
-        const sinirNotu = izinSecimi.planlar.length > izinPlanlari.length
-            ? ' Otomatik izin günlerinin yalnızca bir bölümü denendi; tüm olasılıklar doğrulanamadı.' : '';
-        alert(`${hata}${sinirNotu} İki kişilik market vardiyası oluşturulmadı.`);
+        alert(`${hata} Tüm otomatik market izin günü seçenekleri denendi; kuralları sağlayan ortak plan bulunamadı.`);
         return;
     }
 

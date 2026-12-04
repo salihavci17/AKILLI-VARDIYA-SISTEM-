@@ -152,6 +152,16 @@ function dinlenmeYeterli(oncekiVardiya, sonrakiVardiya) {
     return !oncekiVardiya || !sonrakiVardiya || dinlenmeSaati(oncekiVardiya, sonrakiVardiya) >= MIN_DINLENME_SAATI;
 }
 
+function benzinVardiyaGecisiUygun(oncekiVardiya, sonrakiVardiya) {
+    return !(oncekiVardiya === 'aksam' && ['sabah', 'araSabah'].includes(sonrakiVardiya));
+}
+
+function haftalikIzinCinsiyetleriUygun(isimler) {
+    if (isimler.length !== 2) return true;
+    const ilk = personelBul(isimler[0]), ikinci = personelBul(isimler[1]);
+    return !!ilk && !!ikinci && ilk.cinsiyet !== ikinci.cinsiyet;
+}
+
 function gundekiVardiya(v, isim) {
     if (!v) return null;
     return vardiyaTipleri.find(t => (v[t] || []).includes(isim)) || null;
@@ -214,6 +224,7 @@ function calisabilir(isim, vardiya, tarih, onceki, odunc = {}) {
     if (odunc.yarin?.[isim] && !dinlenmeYeterli(vardiya, odunc.yarin[isim])) return false;
     if (!yetkinlikKontrol(isim, vardiya)) return false;
     if (!kuralKontrol(isim, vardiya, tarih)) return false;
+    if (!benzinVardiyaGecisiUygun(onceki[isim], vardiya)) return false;
     if (!dinlenmeYeterli(onceki[isim], vardiya)) return false;
     return true;
 }
@@ -507,6 +518,26 @@ function haftalikIzinGuncelle(v, tercih) {
     let haftalikIzinli = uygunlar.find(p => p.isim === tercih)
         || uygunlar.find(p => p.isim === v.haftalikIzinli)
         || uygunlar.find(p => p.isim === (v.izinli || [])[0]);
+    if (digerHaftalikIzinliler.length === 1) {
+        const diger = personelBul(digerHaftalikIzinliler[0]);
+        const karsitCinsiyet = uygunlar.filter(p => !diger || p.cinsiyet !== diger.cinsiyet);
+        if (!karsitCinsiyet.length) return false;
+        if (!haftalikIzinli || haftalikIzinli.cinsiyet === diger?.cinsiyet) {
+            haftalikIzinli = karsitCinsiyet.find(p => p.isim === tercih)
+                || karsitCinsiyet.find(p => p.isim === v.haftalikIzinli)
+                || karsitCinsiyet.find(p => p.isim === (v.izinli || [])[0]);
+        }
+        if (!haftalikIzinli || haftalikIzinli.cinsiyet === diger?.cinsiyet) {
+            const izinSayisi = Object.fromEntries(personeller.map(p => [p.isim, 0]));
+            for (const gun of vardiyalarGuncel) {
+                for (const isim of haftalikIzinIsimleri(gun)) {
+                    if (isim in izinSayisi) izinSayisi[isim]++;
+                }
+            }
+            karsitCinsiyet.sort((a, b) => izinSayisi[a.isim] - izinSayisi[b.isim] || a.isim.localeCompare(b.isim, 'tr'));
+            haftalikIzinli = karsitCinsiyet[0];
+        }
+    }
     if (!haftalikIzinli) {
         const izinSayisi = Object.fromEntries(personeller.map(p => [p.isim, 0]));
         for (const gun of vardiyalarGuncel) {
@@ -591,6 +622,17 @@ function haftalikIzinPlani(tarihler, rng) {
         if (hedef < hafta.length || hedef > hafta.length * 2) {
             return { hata: `${tarihEtiketi(hafta[0])} başlayan dönemde kişi başına bir ve günde 1–2 haftalık izin dağıtılamıyor.` };
         }
+        const cinsiyetSayilari = adaylar.reduce((sayilar, a) => {
+            if (a.p.cinsiyet === 'K') sayilar.kadin++;
+            else if (a.p.cinsiyet === 'E') sayilar.erkek++;
+            return sayilar;
+        }, { kadin: 0, erkek: 0 });
+        if (hedef - hafta.length > Math.min(cinsiyetSayilari.kadin, cinsiyetSayilari.erkek)) {
+            return {
+                hata: `${tarihEtiketi(hafta[0])} başlayan haftada herkesin haftalık iznini koruyup iki kişilik izinleri bir kadın + bir erkek olarak dağıtmak mümkün değil.`,
+                hataKodu: 'haftalik-izin-cinsiyet'
+            };
+        }
         let dugum = 0;
         const sec = (i, sayi) => {
             if (++dugum > 100000) return false;
@@ -601,9 +643,11 @@ function haftalikIzinPlani(tarihler, rng) {
                 .sort((x, y) => Number(y.calisamaz) - Number(x.calisamaz)
                     || plan[bas + x.i].length - plan[bas + y.i].length || x.sira - y.sira);
             for (const gun of gunler) {
-                plan[bas + gun.i].push(a.p.isim);
+                const izinliler = plan[bas + gun.i];
+                if (izinliler.length && personelBul(izinliler[0]).cinsiyet === a.p.cinsiyet) continue;
+                izinliler.push(a.p.isim);
                 if (sec(i + 1, sayi + 1)) return true;
-                plan[bas + gun.i].pop();
+                izinliler.pop();
             }
             return !tamHafta && sec(i + 1, sayi);
         };
@@ -712,7 +756,10 @@ function vardiyaUret(gunAdet, baslangic, hafizaKullan, deneme) {
                     && calisabilir(p.isim, v, tarih, etkinOnceki, odunc)
                     && !(p.cinsiyet === "K" && kadinSayisi >= MAX_KADIN))
                 .map(({ p, idx }) => ({ p, puan: puanlar[v][idx] }))
-                .sort((a, b) => a.puan - b.puan);
+                .sort((a, b) => v === 'gece'
+                    ? Number(etkinOnceki[b.p.isim] === 'sabah') - Number(etkinOnceki[a.p.isim] === 'sabah')
+                        || a.puan - b.puan
+                    : a.puan - b.puan);
             for (const { p } of adaylar) {
                 atama[v].push(p.isim);
                 kullanilan.add(p.isim);
@@ -785,7 +832,11 @@ function vardiyaOlusturYeni(gunAdet, baslangic, hafizaKullan, denemeSayisi = Mat
     let en = null, enPuan = Infinity, hata = null;
     for (let d = 0; d < denemeSayisi; d++) {
         const r = vardiyaUret(gunAdet, baslangic, hafizaKullan, d);
-        if (r.hata) { hata = r.hata; continue; }
+        if (r.hata) {
+            hata = r.hata;
+            if (r.hataKodu === 'haftalik-izin-cinsiyet') return r;
+            continue;
+        }
         const araVardiyaSayisi = r.vardiyalar.reduce((sum, v) => sum + v.araSabah.length + v.araAksam.length, 0);
         const puan = r.anaKadroEksigi * 10000 - araVardiyaSayisi * 100 + adaletOzeti(r.vardiyalar).ceza;
         if (puan < enPuan) { enPuan = puan; en = r; }
@@ -1134,6 +1185,9 @@ function vardiyaListesiDogrula(gun, vardiya, yeniListe) {
     const dun = gun > 0 ? vardiyalarGuncel[gun - 1] : null;
     const yarin = vardiyalarGuncel[gun + 1] || null;
     const ekIzinliler = ekIzinliIsimleri(v);
+    if (!haftalikIzinCinsiyetleriUygun(haftalikIzinIsimleri(v))) {
+        return 'İki kişilik haftalık izinde bir kadın ve bir erkek bulunmalıdır.';
+    }
     const diger = vardiyaTipleri.filter(t => t !== vardiya).flatMap(t => v[t] || []);
     if (vardiya !== 'sabah' && vardiya !== 'aksam' && yeniListe.length > KAPASITE[vardiya]) {
         return `${saatler[vardiya]} vardiyasında en fazla ${KAPASITE[vardiya]} personel olabilir.`;
@@ -1157,6 +1211,8 @@ function vardiyaListesiDogrula(gun, vardiya, yeniListe) {
         if (!ortakHaftaVardiyaYapabilir(n, tarih)) return `${n} bu hafta 6 gün çalışmış; haftalık izinini korumak için bu vardiyaya eklenemez.`;
         const dunV = gundekiVardiya(dun, n) || marketCalismaHaritasi(gunEkle(tarih, -1))[n] || null;
         const yarinV = gundekiVardiya(yarin, n) || marketCalismaHaritasi(gunEkle(tarih, 1))[n] || null;
+        if (!benzinVardiyaGecisiUygun(dunV, vardiya)) return `${n} dünkü 16:00-00:00 vardiyasından sonra 07:00-15:00 veya 08:00-16:00 vardiyasına yazılamaz.`;
+        if (!benzinVardiyaGecisiUygun(vardiya, yarinV)) return `${n} bugünkü 16:00-00:00 vardiyasından sonra yarın 07:00-15:00 veya 08:00-16:00 vardiyasına yazılamaz.`;
         if (!dinlenmeYeterli(dunV, vardiya)) return `${n} dünkü ${dunV} vardiyasından sonra yeterince dinlenemez (en az ${MIN_DINLENME_SAATI} saat).`;
         if (!dinlenmeYeterli(vardiya, yarinV)) return `${n} yarınki ${yarinV} vardiyasından önce yeterince dinlenemez (en az ${MIN_DINLENME_SAATI} saat).`;
         if (p.cinsiyet === 'K') kadin++;
@@ -2315,6 +2371,9 @@ function ortakDinlenmeHatasi(benzin, market, baslangic) {
                 && oncekiGunIzinDonusuMu(isim, benzin[i].tarih, oncekiBenzin, oncekiMarket)) {
                 return `${isim} için ${tarihEtiketi(benzin[i].tarih)} izin dönüşünde 00:00 vardiyası uygun değil.`;
             }
+            if (!benzinVardiyaGecisiUygun(onceki[isim], vardiya)) {
+                return `${isim} için ${tarihEtiketi(benzin[i].tarih)} günü önceki 16:00-00:00 vardiyasından sonra 07:00-15:00 veya 08:00-16:00 vardiyası uygun değil.`;
+            }
             if (!dinlenmeYeterli(onceki[isim], vardiya)) {
                 return `${isim} için ${tarihEtiketi(benzin[i].tarih)} vardiyasından önce ${dinlenmeSaati(onceki[isim], vardiya)} saat dinlenme var (en az ${MIN_DINLENME_SAATI} saat gerekli).`;
             }
@@ -2403,10 +2462,14 @@ async function ortakTakvimOlustur() {
     let benzinSonuc = null;
     let eksikUcuncu = null;
     let oduncHatasi = null;
+    let izinCinsiyetHatasi = null;
     let marketSonuc = null;
     const benzinPlaniDene = () => {
         const adayBenzin = vardiyaOlusturYeni(gunSayisi, baslangic, hafizaKullan, denemeSayisi);
-        if (adayBenzin.hata) return adayBenzin;
+        if (adayBenzin.hata) {
+            if (adayBenzin.hataKodu === 'haftalik-izin-cinsiyet') izinCinsiyetHatasi = adayBenzin;
+            return adayBenzin;
+        }
         const dinlenmeHatasi = ortakDinlenmeHatasi(adayBenzin.vardiyalar, marketVardiyalarGuncel, baslangic);
         if (dinlenmeHatasi) return { hata: dinlenmeHatasi };
         eksikUcuncu = marketVardiyalarGuncel.find(v => !marketUcVardiyaTam(v)) || null;
@@ -2425,6 +2488,10 @@ async function ortakTakvimOlustur() {
             : ortakMarketOduncleriniUygula(
                 ortakPlanlar[0] || {}, hafizaKullan, marketSonuc.oncekiDonemVardiyasi, benzinPlaniDene
             );
+        if (izinCinsiyetHatasi) {
+            oduncHatasi = izinCinsiyetHatasi.hata;
+            break;
+        }
         if (oduncSonuc.hata) {
             oduncSonuc = ortakMarketYenidenPlanla(
                 marketSonuc.vardiyalar, baslangic, marketSonuc.oncekiDonemVardiyasi, benzinPlaniDene

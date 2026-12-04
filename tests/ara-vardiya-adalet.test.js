@@ -732,20 +732,21 @@ test('bulut dönemi kontrol edilemezse yeni çizelge oluşturulmaz', async () =>
     assert.match(alerts[0], /buluttan kontrol edilemedi/);
 });
 
-test('existing petrol staff can be updated for market eligibility and skill', async () => {
+test('existing petrol staff can be enabled as a Joker and its market skill is saved', async () => {
     const context = uygulama();
     personelSayisi(context, 1, 0);
     vm.runInContext('personelListesiniGoster()', context);
     assert.match(context.elements.get('personelListesi').innerHTML, /çalışma durumu/);
     assert.match(context.elements.get('personelListesi').innerHTML, /Aktif/);
-    assert.match(context.elements.get('personelListesi').innerHTML, /Market: Hayır/);
+    assert.match(context.elements.get('personelListesi').innerHTML, /Joker: Hayır/);
     assert.match(context.elements.get('personelListesi').innerHTML, /Market: Gece\+Gündüz/);
     await vm.runInContext(`
         window.personelOzellikGuncelle(0, 'aktif', 'pasif');
-        window.personelOzellikGuncelle(0, 'marketGorevli', 'evet');
+        window.personelOzellikGuncelle(0, 'joker', 'evet');
         window.personelOzellikGuncelle(0, 'marketYetkinlik', 'sadece_gece');
     `, context);
     assert.equal(vm.runInContext('personeller[0].aktif', context), false);
+    assert.equal(vm.runInContext('personeller[0].joker', context), true);
     assert.equal(vm.runInContext('personeller[0].marketGorevli', context), true);
     assert.equal(vm.runInContext('personeller[0].marketYetkinlik', context), 'sadece_gece');
     assert.equal(JSON.parse(context.saved.get('guzelel_personeller'))[0].aktif, false);
@@ -757,11 +758,11 @@ test('joint generation assigns only eligible loans and caps each worker at six d
     context.confirm = () => true;
     personelSayisi(context, 7, 5);
     vm.runInContext(`
-        personeller.forEach((p, i) => { p.marketGorevli = i < 3; p.marketYetkinlik = 'ikisi_de'; });
+        personeller.forEach((p, i) => { p.joker = i < 3; p.marketYetkinlik = 'ikisi_de'; });
         marketPersoneller = [
-            {isim:'M0', cinsiyet:'E', yetkinlik:'ikisi_de', izinGunu:1},
-            {isim:'M1', cinsiyet:'E', yetkinlik:'ikisi_de', izinGunu:2},
-            {isim:'M2', cinsiyet:'E', yetkinlik:'ikisi_de', izinGunu:0}
+            {isim:'M0', cinsiyet:'E', yetkinlik:'ikisi_de', izinTercihi:1},
+            {isim:'M1', cinsiyet:'E', yetkinlik:'ikisi_de', izinTercihi:1},
+            {isim:'M2', cinsiyet:'E', yetkinlik:'ikisi_de', izinTercihi:2}
         ];
         $('baslangicTarihi').value = '2026-11-16';
         $('gunSayisi').value = '7';
@@ -782,10 +783,14 @@ test('joint generation assigns only eligible loans and caps each worker at six d
         context
     );
     assert.equal(lent.length, 3);
-    assert.ok(lent.every(name => vm.runInContext(`personelBul(${JSON.stringify(name)}).marketGorevli`, context)));
+    assert.ok(lent.every(name => vm.runInContext(`personelJokerMi(personelBul(${JSON.stringify(name)}))`, context)));
+    assert.equal(vm.runInContext('marketIzinliler(marketVardiyalarGuncel[0]).length', context), 2);
+    assert.equal(vm.runInContext("Object.values(marketAlanlari(marketVardiyalarGuncel[0])).flat().filter(p => p?.odunc).length", context), 2);
     assert.ok(vm.runInContext('marketVardiyalarGuncel.every(v => marketUcVardiyaTam(v))', context));
     assert.ok(vm.runInContext('marketVardiyalarGuncel.filter(v => marketIzinliler(v).length).every(v => Object.values(marketAlanlari(v)).flat().some(p => p?.odunc || p?.gecici))', context));
-    assert.ok(vm.runInContext('new Set(marketKalici().map(p => p.izinGunu)).size === 3', context));
+    const izinGunleri = vm.runInContext('marketKalici().map(p => p.izinGunu)', context);
+    assert.ok(izinGunleri.every(Number.isInteger));
+    assert.ok([...new Set(izinGunleri)].every(gun => izinGunleri.filter(value => value === gun).length <= 2));
     for (const name of vm.runInContext('marketKalici().map(p => p.isim)', context)) {
         assert.equal(vm.runInContext(`marketVardiyalarGuncel.filter(v => marketIzinliler(v).some(p => p.isim === ${JSON.stringify(name)})).length`, context), 1);
     }
@@ -800,6 +805,40 @@ test('joint generation assigns only eligible loans and caps each worker at six d
     }
 });
 
+test('joint schedule covers two market leave workers with two different one-day Joker loans', () => {
+    const context = uygulama();
+    vm.runInContext(`
+        marketPersoneller = [
+            {isim:'A', cinsiyet:'E', yetkinlik:'ikisi_de'},
+            {isim:'B', cinsiyet:'E', yetkinlik:'ikisi_de'},
+            {isim:'C', cinsiyet:'E', yetkinlik:'ikisi_de'}
+        ];
+        marketPersoneller.forEach(p => { p.izinTercihi = null; });
+        personeller = ['J0','J1','J2'].map(isim => ({
+            isim, cinsiyet:'E', yetkinlik:'hepsi', aktif:true, joker:true,
+            marketYetkinlik:'ikisi_de'
+        }));
+        const baslangic = new Date(2026, 10, 16);
+        marketSonBaslangic = baslangic;
+        marketSonHafta = 1;
+        const izinGunleri = { A: 1, B: 1, C: 2 };
+        const marketSonuc = marketVardiyaOlustur(1, baslangic, izinGunleri, true);
+        if (marketSonuc.hata) throw new Error(marketSonuc.hata);
+        marketVardiyalarGuncel = marketSonuc.vardiyalar;
+        const sonuc = ortakMarketYenidenPlanla(
+            marketSonuc.vardiyalar, baslangic, marketSonuc.oncekiDonemVardiyasi, () => ({ vardiyalar: [] })
+        );
+        window.marketBirlesikSonuc = sonuc;
+    `, context);
+    assert.equal(vm.runInContext('window.marketBirlesikSonuc.hata', context), null);
+    assert.equal(vm.runInContext("marketIzinliler(marketVardiyalarGuncel[0]).length", context), 2);
+    assert.equal(vm.runInContext("Object.values(marketAlanlari(marketVardiyalarGuncel[0])).flat().filter(p => p?.odunc).length", context), 2);
+    assert.ok(vm.runInContext('marketVardiyalarGuncel.every(marketUcVardiyaTam)', context));
+    for (const isim of ['J0', 'J1', 'J2']) {
+        assert.equal(vm.runInContext(`marketVardiyalarGuncel.filter(v => Object.values(marketAlanlari(v)).flat().some(p => p?.odunc && p.isim === ${JSON.stringify(isim)})).length`, context), 1);
+    }
+});
+
 test('iki haftalık ortak planda herkes haftada bir izin alır ve boşta personel kalmaz', async () => {
     const context = uygulama();
     const alerts = [];
@@ -807,7 +846,7 @@ test('iki haftalık ortak planda herkes haftada bir izin alır ve boşta persone
     context.confirm = () => true;
     personelSayisi(context, 7, 5);
     vm.runInContext(`
-        personeller.slice(0, 4).forEach(p => { p.marketGorevli = true; p.marketYetkinlik = 'ikisi_de'; });
+        personeller.slice(0, 6).forEach(p => { p.marketGorevli = true; p.marketYetkinlik = 'ikisi_de'; });
         marketPersoneller = [
             {isim:'M0', cinsiyet:'E', yetkinlik:'ikisi_de', izinGunu:1},
             {isim:'M1', cinsiyet:'E', yetkinlik:'ikisi_de', izinGunu:2},
@@ -844,7 +883,7 @@ test('ilk 12 otomatik market izin planı kurulamazsa sonraki planlar da denenir'
     context.confirm = () => true;
     personelSayisi(context, 7, 5);
     vm.runInContext(`
-        personeller.slice(0, 2).forEach(p => { p.marketGorevli = true; p.marketYetkinlik = 'ikisi_de'; });
+        personeller.slice(0, 3).forEach(p => { p.marketGorevli = true; p.marketYetkinlik = 'ikisi_de'; });
         marketPersoneller = [
             {isim:'M0', cinsiyet:'E', yetkinlik:'ikisi_de', izinTercihi:null},
             {isim:'M1', cinsiyet:'E', yetkinlik:'ikisi_de', izinTercihi:null},
@@ -876,7 +915,7 @@ test('geçersiz ara taslak tam dönem yeniden planlanır ve eksik vardiya göste
     context.confirm = () => true;
     personelSayisi(context, 7, 5);
     vm.runInContext(`
-        personeller.slice(0, 2).forEach(p => { p.marketGorevli = true; p.marketYetkinlik = 'ikisi_de'; });
+        personeller.slice(0, 3).forEach(p => { p.marketGorevli = true; p.marketYetkinlik = 'ikisi_de'; });
         marketPersoneller = ['M0','M1','M2'].map(isim =>
             ({isim, cinsiyet:'E', yetkinlik:'ikisi_de', izinTercihi:null}));
         let taslakEksikBirakildi = false;
@@ -912,6 +951,8 @@ test('fotoğraftaki market yetkinlikleriyle izin dönüşünde gündüze izin ve
             {isim:'YONCA', cinsiyet:'K', yetkinlik:'sabah_aksam'},
             {isim:'ÖZLEM', cinsiyet:'K', yetkinlik:'sabah_aksam', marketGorevli:true, marketYetkinlik:'sadece_gunduz'}
         ];
+        personeller.filter(p => p.isim !== 'MEHMET' && p.isim !== 'ÖZLEM').slice(0, 4)
+            .forEach(p => { p.marketGorevli = true; p.marketYetkinlik = 'ikisi_de'; });
         marketPersoneller = [
             {isim:'HAŞİM', cinsiyet:'E', yetkinlik:'sadece_gece', izinTercihi:null, izinDonusuGunduz:true},
             {isim:'ONUR', cinsiyet:'E', yetkinlik:'ikisi_de', izinTercihi:null},
@@ -1141,7 +1182,7 @@ test('iki market adayıyla birleşik plan sabit taslağı yeniden düzenleyerek 
     context.confirm = () => true;
     personelSayisi(context, 7, 5);
     vm.runInContext(`
-        personeller.slice(0, 2).forEach(p => { p.marketGorevli = true; p.marketYetkinlik = 'ikisi_de'; });
+        personeller.slice(0, 3).forEach(p => { p.marketGorevli = true; p.marketYetkinlik = 'ikisi_de'; });
         marketPersoneller = ['M0','M1','M2'].map(isim =>
             ({isim, cinsiyet:'E', yetkinlik:'ikisi_de'}));
         $('baslangicTarihi').value = '2026-12-07';
@@ -1177,14 +1218,14 @@ test('iki market adayıyla birleşik plan sabit taslağı yeniden düzenleyerek 
     }
 });
 
-test('joint generation reuses the selected backup pool and preserves rest across all market leave days', async () => {
+test('joint generation uses each Joker on at most one market day and preserves rest', async () => {
     const context = uygulama();
     const alerts = [];
     context.alert = message => alerts.push(message);
     context.confirm = () => true;
     personelSayisi(context, 7, 5);
     vm.runInContext(`
-        personeller.slice(0, 2).forEach(p => {
+        personeller.slice(0, 3).forEach(p => {
             p.marketGorevli = true;
             p.marketYetkinlik = 'ikisi_de';
         });
@@ -1222,7 +1263,7 @@ test('joint generation reuses the selected backup pool and preserves rest across
         context
     );
     assert.equal(borclular.length, 3);
-    assert.equal(new Set(borclular).size, 2, 'the two selected people are reused across three rest days');
+    assert.equal(new Set(borclular).size, 3, 'each borrowed Joker covers only one day');
     assert.ok(vm.runInContext(
         "Object.values(marketAlanlari(marketVardiyalarGuncel[2])).flat().some(p => p?.odunc)",
         context

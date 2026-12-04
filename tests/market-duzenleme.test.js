@@ -484,13 +484,17 @@ test('automatic leave assignment prefers a supported day and avoids manually fix
     assert.ok(Object.values(secim.izinGunleri).includes(1), 'Monday has temporary cover and should be selected');
 });
 
-test('market leave assignment rejects duplicate manually fixed weekdays', () => {
+test('market leave assignment allows at most two manually fixed leaves on one weekday', () => {
     const { context } = uygulama();
     vm.runInContext(`
-        marketPersoneller.forEach(p => { p.izinTercihi = 2; });
+        marketPersoneller[0].izinTercihi = 2;
+        marketPersoneller[1].izinTercihi = 2;
         secim = marketIzinGunleriniSec(marketKalici(), 1, new Date(2026, 10, 16));
     `, context);
-    assert.match(vm.runInContext('secim.hata', context), /sabit izin günleri farklı olmalı/);
+    assert.equal(vm.runInContext('secim.hata', context), undefined);
+    assert.equal(vm.runInContext('Object.values(secim.izinGunleri).filter(gun => gun === 2).length', context), 2);
+    vm.runInContext("marketPersoneller[2].izinTercihi = 2; secim = marketIzinGunleriniSec(marketKalici(), 1, new Date(2026, 10, 16))", context);
+    assert.match(vm.runInContext('secim.hata', context), /en fazla iki kalıcı personel/);
 });
 
 test('izinli değiştirilirken mevcut ödünç personel korunur', () => {

@@ -73,7 +73,7 @@ test('market ödünç menüsü yalnız o gün benzinlikte yedek görünenleri su
     assert.equal(vm.runInContext('marketVardiyalarGuncel[0].tip', context), 'izin_gunu');
 });
 
-test('yalnız market için işaretlenen benzinlik personeli ödünç adayı olur', () => {
+test('yalnız Joker olarak işaretlenen benzinlik personeli ödünç adayı olur', () => {
     const { context } = uygulama();
     vm.runInContext(`
         personeller[0].marketGorevli = true;
@@ -84,6 +84,19 @@ test('yalnız market için işaretlenen benzinlik personeli ödünç adayı olur
     `, context);
     assert.ok(vm.runInContext('sonYerlesim', context));
     assert.equal(vm.runInContext('sonMenu.map(x => x.metin).join("|")', context), '➕ D (benzinlik)');
+});
+
+test('aynı Joker aynı plan içinde yalnızca bir market gününe ödünç verilebilir', () => {
+    const { context } = uygulama();
+    vm.runInContext(`
+        marketVardiyalarGuncel.push({
+            tarih: gunEkle(marketVardiyalarGuncel[0].tarih, 1), tip: 'izin_gunu',
+            gecePersonel: marketPersoneller[0], gunduzPersonel: marketPersoneller[1],
+            izinli: marketPersoneller[2]
+        });
+        marketOduncEkle(0, personeller[0]);
+    `, context);
+    assert.equal(vm.runInContext('marketOduncYerlesimi(1, personeller[0])', context), null);
 });
 
 test('ödünç adayının market vardiya yetkinliği dikkate alınır', () => {

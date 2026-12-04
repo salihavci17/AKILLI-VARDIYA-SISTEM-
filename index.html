@@ -40,15 +40,15 @@
     <div class="kart">
         <h2>🏪 MARKET VARDİYASI (3 Personel)</h2>
         <div class="market-uyari">
-            📌 Kalıcı personel eklerken izin günü varsayılan olarak "Sistem seçsin" olur. Personel kartından otomatik seçimi değiştirebilir veya sabit bir gün belirleyebilirsiniz. Sistem otomatik günleri vardiya oluşturulurken uygun geçici/ödünç desteğine göre dağıtır.<br>
+            📌 Kalıcı personel eklerken izin günü varsayılan olarak "Sistem seçsin" olur. En fazla iki kalıcı market personeli aynı gün izinli olabilir; sistem uygun günleri ve Joker desteğini gözetir.<br>
             📌 Market personellerinde de aktif/pasif durumu seçilebilir; aktifler akşama, pasifler gece vardiyasına öncelik alır.<br>
             📌 Haftalık izin günleri sistem tarafından atanır. Düzenle modunda her günün izinlisini ve vardiya personelini seçebilirsiniz; değişiklikler seçilen gün için geçerlidir.<br>
             📌 Sadece gece çalışan bir personel için kartında izin dönüşünde gündüz çalışmasına ayrıca izin verebilirsiniz; bu seçenek diğer günlerin yetkinliğini değiştirmez.<br>
             Normal gün: 3 kişi 8 saat (00-08, 08-16, 16-00)<br>
-            İzin günü: İzinli personelin yerine uygun benzinlik yedeği veya geçici personel eklenir; her gün 3 kişi 8 saat çalışır.<br>
+            İzin günü: Eksik vardiya sayısı kadar farklı Joker veya geçici personel yalnızca ihtiyaç olan güne eklenir; tamamlanan günlerde 3 kişi 8 saat çalışır.<br>
             Düzenle modunda aynı gün için birden fazla izinli seçebilirsiniz. Her günü üç kişiyle tamamlayıp Onayla ile kaydedin; son kaydedilen dönem açılışta yüklenir.<br>
             Geçici personel çalışabileceği günlerde izin günü açığını kapatır. Tablodaki <strong>Benzinlikten ödünç ekle</strong> düğmesiyle uygun yedekleri seçebilirsiniz.<br>
-            Ödünç personel için benzinlikte "Market görevi" seçili olmalı ve seçilen gün benzinlikte yedek görünmelidir. Vardiya ile bilinen komşu günlerdeki dinlenme/çakışma kuralları da kontrol edilir.
+            Joker, benzinlik personel kartından açılır. Ortak vardiya önce marketi oluşturup Jokerleri yalnızca eksik günlere yerleştirir, ardından markette görevlendirilen kişileri benzinlikten çıkararak benzinlik vardiyasını kurar. Her Joker bu planda en fazla bir gün ödünç kullanılır.
         </div>
         <div class="form-row">
             <input type="text" id="marketYeniIsim" placeholder="Personel adı">
@@ -115,7 +115,7 @@
     </div>
 
     <div class="kart"><h2>👥 BENZİNLİK PERSONEL YÖNETİMİ</h2>
-        <p>Her personelin aktif/pasif durumunu, market görevi uygunluğunu ve vardiya yetkinliğini aşağıdan düzenleyebilirsiniz. Vardiya oluşturma aktif/pasif tercihini ve akşam vardiyasındaki tek kadın sınırını gözetir. Ortak vardiya oluşturma yalnızca market için işaretlenen benzinlik personelini kullanır.</p>
+        <p>Her personelin aktif/pasif durumunu, Joker uygunluğunu ve vardiya yetkinliğini aşağıdan düzenleyebilirsiniz. Joker personel benzinlikte çalışmaya devam edebilir veya markette yalnızca eksik gün için görevlendirilebilir; aynı gün iki yerde birden yazılmaz.</p>
         <div class="form-row">
             <input type="text" id="yeniIsim" placeholder="Personel adı">
             <select id="yeniCinsiyet"><option value="E">Erkek</option><option value="K">Kadın</option></select>

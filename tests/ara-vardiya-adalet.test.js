@@ -497,6 +497,70 @@ test('joint generation assigns only eligible loans and caps each worker at six d
     }
 });
 
+test('joint generation reads the previous week from cloud and respects Sunday shifts on Monday', async () => {
+    const context = uygulama();
+    const alerts = [];
+    context.alert = message => alerts.push(message);
+    context.confirm = () => true;
+    personelSayisi(context, 12, 0);
+    vm.runInContext(`
+        personeller.slice(0, 3).forEach(p => { p.marketGorevli = true; p.marketYetkinlik = 'ikisi_de'; });
+        marketPersoneller = [
+            {isim:'ONUR', cinsiyet:'E', yetkinlik:'ikisi_de', izinTercihi:3},
+            {isim:'EMRAH', cinsiyet:'E', yetkinlik:'ikisi_de', izinTercihi:2},
+            {isim:'HASIM', cinsiyet:'E', yetkinlik:'ikisi_de', izinTercihi:0}
+        ];
+        $('baslangicTarihi').value = '2026-12-07';
+        $('gunSayisi').value = '7';
+        $('hafizaKullan').value = 'hayir';
+        db = {};
+        doc = (_db, name, key) => ({name, key});
+        getDoc = async () => ({exists: () => false});
+        collection = (_db, name) => name;
+        getDocs = async name => ({
+            docs: name === 'takvimler' ? [{
+                id:'guzelel_takvim_2026-11-30_7',
+                data: () => ({data:[{tarih:'2026-12-06T00:00:00', gece:[], sabah:[], aksam:['E0']}]})
+            }] : [{
+                id:'guzelel_market_takvim_2026-11-30_1',
+                data: () => ({data:[{tarih:'2026-12-06T00:00:00', tip:'normal',
+                    gece8:[marketPersoneller[2]], sabah8:[marketPersoneller[1]],
+                    aksam8:[marketPersoneller[0]], izinli:null}]})
+            }]
+        });
+        veriKaydet = async () => {};
+        takvimiGoster = () => {};
+        marketTabloyuGoster = () => {};
+    `, context);
+
+    await vm.runInContext('ortakTakvimOlustur()', context);
+    assert.deepEqual(alerts, []);
+    assert.equal(vm.runInContext('marketVardiyalarGuncel.length', context), 7);
+    assert.notEqual(vm.runInContext('marketVardiyalarGuncel[0].gece8[0].isim', context), 'ONUR');
+    assert.ok(!vm.runInContext("vardiyalarGuncel[0].gece.includes('E0')", context));
+    assert.equal(vm.runInContext("ortakDinlenmeHatasi(vardiyalarGuncel, marketVardiyalarGuncel, new Date(2026, 11, 7))", context), null);
+});
+
+test('joint generation preserves current schedules if the previous week cannot be read from cloud', async () => {
+    const context = uygulama();
+    const alerts = [];
+    context.alert = message => alerts.push(message);
+    context.confirm = () => true;
+    vm.runInContext(`
+        $('baslangicTarihi').value = '2026-12-07';
+        $('gunSayisi').value = '7';
+        db = {};
+        doc = () => ({});
+        getDoc = async () => ({exists: () => false});
+        collection = () => ({});
+        getDocs = async () => { throw new Error('bağlantı hatası'); };
+        vardiyalarGuncel = [{tarih:new Date(2026, 11, 6), gece:['ESKİ']}];
+    `, context);
+    await vm.runInContext('ortakTakvimOlustur()', context);
+    assert.match(alerts.at(-1), /Önceki dönemin vardiyaları kontrol edilemedi/);
+    assert.equal(vm.runInContext('vardiyalarGuncel[0].gece[0]', context), 'ESKİ');
+});
+
 test('joint backup plans rotate through selected market-capable petrol staff', () => {
     const context = uygulama();
     personelSayisi(context, 12, 0);

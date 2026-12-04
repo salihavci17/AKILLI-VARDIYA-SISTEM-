@@ -255,6 +255,69 @@ test('market izin dönüşünde gece vardiyası engellenir; pazar izinli persone
     assert.match(mesajlar.at(-1), /izin dönüşü/);
 });
 
+test('gece personelinin gündüz istisnası yalnız seçildiğinde ve izin dönüşünde geçerlidir', () => {
+    const { context } = uygulama();
+    vm.runInContext(`
+        marketPersoneller[0].yetkinlik = 'sadece_gece';
+        marketVardiyalarGuncel = [
+            { tarih:new Date(2026, 10, 17), tip:'izin_gunu',
+              gecePersonel:marketPersoneller[1], gunduzPersonel:marketPersoneller[2], izinli:marketPersoneller[0] },
+            { tarih:new Date(2026, 10, 18), tip:'normal', gece8:[marketPersoneller[1]],
+              sabah8:[marketPersoneller[0]], aksam8:[marketPersoneller[2]], izinli:null }
+        ];
+    `, context);
+    assert.match(vm.runInContext('marketGunDogrula(1, marketVardiyalarGuncel[1])', context), /yetkin değil/);
+    vm.runInContext('marketPersoneller[0].izinDonusuGunduz = true', context);
+    assert.equal(vm.runInContext('marketGunDogrula(1, marketVardiyalarGuncel[1])', context), null);
+    vm.runInContext(`
+        marketVardiyalarGuncel[0].izinli = null;
+        marketVardiyalarGuncel[0].gunduzPersonel = marketPersoneller[0];
+    `, context);
+    assert.match(vm.runInContext('marketGunDogrula(1, marketVardiyalarGuncel[1])', context), /yetkin değil/);
+    vm.runInContext(`
+        marketVardiyalarGuncel[0].izinli = marketPersoneller[0];
+        marketVardiyalarGuncel[0].gunduzPersonel = marketPersoneller[2];
+        marketVardiyalarGuncel[1].gece8 = [marketPersoneller[0]];
+        marketVardiyalarGuncel[1].sabah8 = [marketPersoneller[1]];
+    `, context);
+    assert.match(vm.runInContext('marketGunDogrula(1, marketVardiyalarGuncel[1])', context), /izin dönüşü/);
+});
+
+test('izin dönüşü istisnası komşu vardiyaların dinlenme kuralını değiştirmez', () => {
+    const { context } = uygulama();
+    vm.runInContext(`
+        marketPersoneller[0].yetkinlik = 'sadece_gece';
+        marketPersoneller[0].izinDonusuGunduz = true;
+        marketVardiyalarGuncel = [
+            { tarih:new Date(2026, 10, 17), tip:'izin_gunu',
+              gecePersonel:marketPersoneller[1], gunduzPersonel:marketPersoneller[2], izinli:marketPersoneller[0] },
+            { tarih:new Date(2026, 10, 18), tip:'normal', gece8:[marketPersoneller[1]],
+              sabah8:[marketPersoneller[2]], aksam8:[marketPersoneller[0]], izinli:null },
+            { tarih:new Date(2026, 10, 19), tip:'normal', gece8:[marketPersoneller[0]],
+              sabah8:[marketPersoneller[1]], aksam8:[marketPersoneller[2]], izinli:null }
+        ];
+    `, context);
+    assert.match(vm.runInContext('marketGunDogrula(1, marketVardiyalarGuncel[1])', context), /dinlenme/);
+});
+
+test('gece personelinin izin dönüşü seçimi profilde saklanır ve yüklenir', async () => {
+    const { context } = uygulama();
+    const values = new Map();
+    context.localStorage = {
+        getItem: key => values.get(key) || null,
+        setItem: (key, value) => values.set(key, value)
+    };
+    vm.runInContext(`
+        marketPersoneller[0].yetkinlik = 'sadece_gece';
+        marketKadroDegisinceYenile = async () => {};
+    `, context);
+    await vm.runInContext("marketIzinDonusuGunduzGuncelle(0, 'evet')", context);
+    vm.runInContext('marketPersoneller = []', context);
+    await vm.runInContext('veriYukle()', context);
+    assert.equal(vm.runInContext('marketPersoneller[0].izinDonusuGunduz', context), true);
+    assert.equal(vm.runInContext('marketPersoneller[1].izinDonusuGunduz', context), undefined);
+});
+
 test('iptal düzenlemeye başlamadan önce görülen çizelgeyi geri getirir', async () => {
     const { context } = uygulama();
     vm.runInContext("marketDuzenlemeModunuAc(); marketIzinliDegistir(0, 'A')", context);

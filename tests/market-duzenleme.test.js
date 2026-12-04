@@ -158,6 +158,18 @@ test('yeni haftanın ilk market vardiyası önceki pazar akşamındaki dinlenmey
     );
 });
 
+test('market vardiyası yetkinlik ve saatlik dinlenme sağlanamazsa geçersiz atama üretmez', () => {
+    const { context } = uygulama();
+    const sonuc = vm.runInContext(`(() => {
+        marketPersoneller[0].yetkinlik = 'sadece_gece';
+        marketPersoneller[1].yetkinlik = 'sadece_gunduz';
+        marketPersoneller[2].yetkinlik = 'sadece_gunduz';
+        return marketGunuKur(new Date(2026, 11, 7), marketPersoneller, null,
+            { A: 'aksam8' }, marketSayac());
+    })()`, context);
+    assert.equal(sonuc, null);
+});
+
 test('önceki haftanın tarayıcıya kaydedilmiş vardiyası yeni hafta planına dahil edilir', () => {
     const { context } = uygulama();
     const oncekiKayit = JSON.stringify([{

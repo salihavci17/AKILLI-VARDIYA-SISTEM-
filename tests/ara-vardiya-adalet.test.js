@@ -751,6 +751,73 @@ test('joint backup plans rotate through selected market-capable petrol staff', (
     assert.ok(planlar.every(plan => Object.values(plan).every(isim => /^E[0-3]$/.test(isim))));
 });
 
+test('market izininde seçilen ödünç personel uygun değilse sıradaki uygun kişi denenir', () => {
+    const context = uygulama();
+    personelSayisi(context, 2, 0);
+    vm.runInContext(`
+        personeller[0].marketGorevli = true;
+        personeller[0].marketYetkinlik = 'sadece_gece';
+        personeller[1].marketGorevli = true;
+        personeller[1].marketYetkinlik = 'sadece_gunduz';
+        marketPersoneller = ['M0','M1','M2'].map(isim =>
+            ({isim, cinsiyet:'E', yetkinlik:'ikisi_de'}));
+        marketSonBaslangic = new Date(2026, 11, 7);
+        const onceki = new Date(2026, 11, 7);
+        const izinTarihi = new Date(2026, 11, 8);
+        const sonraki = new Date(2026, 11, 9);
+        marketVardiyalarGuncel = [
+            {tarih:onceki, tip:'normal', gece8:[marketPersoneller[0]],
+                sabah8:[marketPersoneller[1]], aksam8:[{...personeller[0], odunc:true}]},
+            {tarih:izinTarihi, tip:'izin_gunu',
+                gecePersonel:marketPersoneller[1], gunduzPersonel:marketPersoneller[2],
+                izinli:marketPersoneller[0]},
+            {tarih:sonraki, tip:'normal', gece8:[marketPersoneller[0]],
+                sabah8:[marketPersoneller[1]], aksam8:[marketPersoneller[2]]}
+        ];
+    `, context);
+    const sonuc = vm.runInContext(`
+        ortakMarketOduncleriniUygula(
+            {'2026-12-08':'E0'}, false, {}, () => ({vardiyalar:[{}]})
+        )
+    `, context);
+    assert.equal(sonuc.hata, null);
+    assert.ok(vm.runInContext(
+        "Object.values(marketAlanlari(marketVardiyalarGuncel[1])).flat().some(p => p?.isim === 'E1')",
+        context
+    ));
+    assert.ok(!vm.runInContext(
+        "Object.values(marketAlanlari(marketVardiyalarGuncel[1])).flat().some(p => p?.isim === 'E0')",
+        context
+    ));
+});
+
+test('uygun ödünç personel yoksa ortak çizelge değiştirilmeden açıklayıcı hata döner', () => {
+    const context = uygulama();
+    personelSayisi(context, 1, 0);
+    vm.runInContext(`
+        personeller[0].marketGorevli = true;
+        personeller[0].marketYetkinlik = 'sadece_gece';
+        marketPersoneller = ['M0','M1','M2'].map(isim =>
+            ({isim, cinsiyet:'E', yetkinlik:'ikisi_de'}));
+        marketSonBaslangic = new Date(2026, 11, 7);
+        const onceki = new Date(2026, 11, 7);
+        const izinTarihi = new Date(2026, 11, 8);
+        marketVardiyalarGuncel = [
+            {tarih:onceki, tip:'normal', gece8:[marketPersoneller[0]],
+                sabah8:[marketPersoneller[1]], aksam8:[{...personeller[0], odunc:true}]},
+            {tarih:izinTarihi, tip:'izin_gunu',
+                gecePersonel:marketPersoneller[1], gunduzPersonel:marketPersoneller[2],
+                izinli:marketPersoneller[0]}
+        ];
+    `, context);
+    const sonuc = vm.runInContext(`
+        ortakMarketOduncleriniUygula({'2026-12-08':'E0'}, false, {})
+    `, context);
+    assert.match(sonuc.hata, /uygun ödünç personel bulunamadı/);
+    assert.equal(vm.runInContext('marketVardiyalarGuncel[1].tip', context), 'izin_gunu');
+    assert.equal(vm.runInContext('marketVardiyalarGuncel[1].gecePersonel.isim', context), 'M1');
+});
+
 test('joint generation reuses the selected backup pool and preserves rest across all market leave days', async () => {
     const context = uygulama();
     const alerts = [];

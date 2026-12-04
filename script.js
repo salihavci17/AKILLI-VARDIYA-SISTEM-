@@ -2045,31 +2045,88 @@ function marketOduncTaslakKur(gun, personel, hafizaKullan, oncekiDonemVardiyasi 
     return yeni;
 }
 
-function ortakMarketOduncleriniUygula(plan, hafizaKullan, oncekiDonemVardiyasi = {}) {
-    for (let gun = 0; gun < marketVardiyalarGuncel.length; gun++) {
-        const v = marketVardiyalarGuncel[gun];
-        if (v.tip !== 'izin_gunu') continue;
-        const isim = plan[tarihAnahtar(v.tarih)];
-        const personel = personeller.find(p => p.isim === isim && p.marketGorevli
-            && !marketPersoneller.some(m => m.isim === p.isim));
-        if (!personel || izinKontrol(personel.isim, v.tarih)) {
-            return { hata: `${tarihEtiketi(v.tarih)} için market görevi seçilmiş, izinli olmayan bir benzinlik personeli bulunamadı.` };
-        }
-        const yeni = marketOduncTaslakKur(gun, personel, hafizaKullan, oncekiDonemVardiyasi);
-        if (!yeni) {
-            return { hata: `${tarihEtiketi(v.tarih)} günü ${personel.isim} market vardiyasına yerleştirilemedi; yetkinlik veya komşu vardiyalardaki dinlenme süresi uygun değil.` };
-        }
-        marketVardiyalarGuncel[gun] = yeni;
-    }
+function ortakMarketOduncleriniUygula(plan, hafizaKullan, oncekiDonemVardiyasi = {}, benzinPlaniDene = null) {
+    const ilkVardiyalar = marketVardiyalarGuncel.slice();
+    const izinGunleri = ilkVardiyalar
+        .map((v, gun) => v.tip === 'izin_gunu' ? gun : -1)
+        .filter(gun => gun >= 0);
+    const haftalikAtamalar = {};
+    const baslangic = marketSonBaslangic || ilkVardiyalar[0]?.tarih || new Date();
+    let denemeDugumu = 0;
+    let benzinDenemeSayisi = 0;
+    let sonHata = null;
+    let sonucBenzin = null;
 
-    for (let gun = 0; gun < marketVardiyalarGuncel.length; gun++) {
-        if (!marketUcVardiyaTam(marketVardiyalarGuncel[gun])) {
-            return { hata: `${tarihEtiketi(marketVardiyalarGuncel[gun].tarih)} günü market vardiyası üç kişiyle tamamlanamadı.` };
+    const ara = (sira) => {
+        if (++denemeDugumu > 20000) {
+            sonHata = 'Market izinleri için tüm geçerli personel yerleşimleri denenemedi; aday sayısı ve dönem uzunluğu çok yüksek.';
+            return false;
         }
-        const dinlenmeHatasi = marketDinlenmeIhlali(gun, oncekiDonemVardiyasi);
-        if (dinlenmeHatasi) return { hata: dinlenmeHatasi };
-    }
-    return { hata: null };
+        if (sira === izinGunleri.length) {
+            for (let gun = 0; gun < marketVardiyalarGuncel.length; gun++) {
+                if (!marketUcVardiyaTam(marketVardiyalarGuncel[gun])) {
+                    sonHata = `${tarihEtiketi(marketVardiyalarGuncel[gun].tarih)} günü market vardiyası üç kişiyle tamamlanamadı.`;
+                    return false;
+                }
+                const dinlenmeHatasi = marketDinlenmeIhlali(gun, oncekiDonemVardiyasi);
+                if (dinlenmeHatasi) {
+                    sonHata = dinlenmeHatasi;
+                    return false;
+                }
+            }
+            if (!benzinPlaniDene) return true;
+            if (++benzinDenemeSayisi > 64) {
+                sonHata = 'Market personeli için farklı vardiya seçenekleri denendi ancak ortak dinlenme kurallarına uygun benzinlik planı bulunamadı.';
+                return false;
+            }
+            const deneme = benzinPlaniDene();
+            if (deneme?.hata) {
+                sonHata = deneme.hata;
+                return false;
+            }
+            sonucBenzin = deneme?.vardiyalar ? deneme : null;
+            return true;
+        }
+
+        const gun = izinGunleri[sira];
+        const v = marketVardiyalarGuncel[gun];
+        const tarih = new Date(v.tarih);
+        const hafta = Math.floor((tarihSirasi(tarih) - tarihSirasi(baslangic)) / 7);
+        const sayac = haftalikAtamalar[hafta] || (haftalikAtamalar[hafta] = {});
+        const tercih = plan?.[tarihAnahtar(tarih)];
+        const adaylar = personeller.filter(p => p.marketGorevli
+            && !marketPersoneller.some(m => m.isim === p.isim)
+            && !izinKontrol(p.isim, tarih)
+            && (sayac[p.isim] || 0) < 6
+            && !Object.values(marketAlanlari(v)).flat().some(x => x?.isim === p.isim));
+        adaylar.sort((a, b) => Number(b.isim === tercih) - Number(a.isim === tercih)
+            || (sayac[a.isim] || 0) - (sayac[b.isim] || 0)
+            || ortakCalismaSaatleri(a.isim, tarih, baslangic) - ortakCalismaSaatleri(b.isim, tarih, baslangic)
+            || a.isim.localeCompare(b.isim, 'tr'));
+
+        for (const personel of adaylar) {
+            const oncekiVardiya = marketVardiyalarGuncel[gun];
+            const yeni = marketOduncTaslakKur(gun, personel, hafizaKullan, oncekiDonemVardiyasi);
+            if (!yeni) continue;
+            marketVardiyalarGuncel[gun] = yeni;
+            sayac[personel.isim] = (sayac[personel.isim] || 0) + 1;
+            if (ara(sira + 1)) return true;
+            sayac[personel.isim]--;
+            marketVardiyalarGuncel[gun] = oncekiVardiya;
+            if (denemeDugumu > 20000) return false;
+        }
+        if (!sonHata) {
+            sonHata = `${tarihEtiketi(tarih)} günü market izin vardiyasına uygun ödünç personel bulunamadı. Market görevi uygunluğunu, vardiya yetkinliklerini ve komşu gün dinlenme sürelerini kontrol edin.`;
+        }
+        return false;
+    };
+
+    const basarili = ara(0);
+    if (!basarili) marketVardiyalarGuncel = ilkVardiyalar;
+    return {
+        hata: basarili ? null : sonHata,
+        benzinSonuc: basarili ? sonucBenzin : null
+    };
 }
 
 function ortakDinlenmeHatasi(benzin, market, baslangic) {
@@ -2155,36 +2212,23 @@ async function ortakTakvimOlustur() {
     const denemeSayisi = Math.max(12, Math.round(140 / gunSayisi));
     let benzinSonuc = null;
     let eksikUcuncu = null;
-    let ilkHata = null;
     let oduncHatasi = null;
-    for (const ortakPlan of ortakPlanlar) {
-        marketVardiyalarGuncel = marketSonuc.vardiyalar.slice();
-        const oduncSonuc = ortakMarketOduncleriniUygula(
-            ortakPlan, hafizaKullan, marketSonuc.oncekiDonemVardiyasi
-        );
-        if (oduncSonuc.hata) {
-            oduncHatasi = oduncSonuc.hata;
-            continue;
-        }
+    marketVardiyalarGuncel = marketSonuc.vardiyalar.slice();
+    const oduncSonuc = ortakMarketOduncleriniUygula(
+        ortakPlanlar[0] || {}, hafizaKullan, marketSonuc.oncekiDonemVardiyasi, () => {
         const adayBenzin = vardiyaOlusturYeni(gunSayisi, baslangic, hafizaKullan, denemeSayisi);
-        if (adayBenzin.hata) {
-            ilkHata ||= adayBenzin.hata;
-            continue;
-        }
+        if (adayBenzin.hata) return adayBenzin;
         const dinlenmeHatasi = ortakDinlenmeHatasi(adayBenzin.vardiyalar, marketVardiyalarGuncel, baslangic);
-        if (dinlenmeHatasi) {
-            ilkHata ||= dinlenmeHatasi;
-            continue;
-        }
+        if (dinlenmeHatasi) return { hata: dinlenmeHatasi };
         vardiyalarGuncel = adayBenzin.vardiyalar;
         sonBaslangic = baslangic;
         sonGunSayisi = gunSayisi;
         eksikUcuncu = marketVardiyalarGuncel.find(v => !marketUcVardiyaTam(v)) || null;
-        if (!eksikUcuncu) {
-            benzinSonuc = adayBenzin;
-            break;
-        }
-    }
+        if (eksikUcuncu) return { hata: `${tarihEtiketi(eksikUcuncu.tarih)} günü market vardiyası üç kişiyle tamamlanamadı.` };
+        return adayBenzin;
+    });
+    if (oduncSonuc.hata) oduncHatasi = oduncSonuc.hata;
+    else benzinSonuc = oduncSonuc.benzinSonuc;
     const izinGunleri = marketVardiyalarGuncel.filter(v => marketIzinliler(v).length > 0).length;
     if (!benzinSonuc) {
         marketVardiyalarGuncel = oncekiMarket;
@@ -2197,7 +2241,7 @@ async function ortakTakvimOlustur() {
         sonBaslangic = oncekiBenzinBaslangic;
         sonGunSayisi = oncekiBenzinGunSayisi;
         benzinTaslak = oncekiBenzinTaslak;
-        const hata = ilkHata || oduncHatasi
+        const hata = oduncHatasi
             || `${tarihEtiketi(eksikUcuncu?.tarih || baslangic)} günü için ortak vardiya kurallara uygun oluşturulamadı.`;
         alert(`${hata} İki kişilik market vardiyası oluşturulmadı.`);
         return;

@@ -1546,17 +1546,68 @@ function excelIndir() {
 }
 
 async function whatsappPaylas() {
-    const el = document.querySelector('#tabloAlan table');
-    if (!el) { alert("Önce benzinlik takvimi oluşturun"); return; }
-    const canvas = await html2canvas(el, { scale: 2, backgroundColor: '#fff' });
-    canvas.toBlob(blob => {
+    const benzinTablo = document.querySelector('#tabloAlan table');
+    const marketTablo = document.querySelector('#marketTabloAlan table');
+    if (!benzinTablo || !marketTablo || !vardiyalarGuncel.length || !marketVardiyalarGuncel.length) {
+        alert('WhatsApp için önce benzinlik ve market vardiyalarını birlikte oluşturun veya açın.');
+        return;
+    }
+    if (vardiyalarGuncel.length !== marketVardiyalarGuncel.length
+        || vardiyalarGuncel.some((v, i) => tarihAnahtar(v.tarih) !== tarihAnahtar(marketVardiyalarGuncel[i].tarih))) {
+        alert('Benzinlik ve market çizelgelerinin tarihleri farklı. Paylaşmadan önce aynı dönemi birlikte açın.');
+        return;
+    }
+    try {
+        const tabloResimleri = [];
+        for (const tablo of [benzinTablo, marketTablo]) {
+            const genislik = Math.max(tablo.scrollWidth, tablo.offsetWidth);
+            const resim = await html2canvas(tablo, {
+                scale: 2, backgroundColor: '#fff', width: genislik,
+                windowWidth: Math.max(window.innerWidth, genislik + 100),
+                ignoreElements: el => el.tagName === 'BUTTON',
+                onclone: (belge, kopya) => {
+                    for (const alan of belge.querySelectorAll('#tabloAlan, #marketTabloAlan')) {
+                        alan.style.overflow = 'visible';
+                        alan.scrollLeft = 0;
+                    }
+                    kopya.style.width = `${genislik}px`;
+                    kopya.style.minWidth = '0';
+                    kopya.style.maxWidth = 'none';
+                }
+            });
+            if (!resim.width || !resim.height) throw new Error('Çizelge resmi boş.');
+            tabloResimleri.push(resim);
+        }
+        const genislik = Math.max(...tabloResimleri.map(resim => resim.width));
+        const yukseklikler = tabloResimleri.map(resim => Math.ceil(resim.height * genislik / resim.width));
+        const canvas = document.createElement('canvas');
+        const bosluk = 48, baslikYuksekligi = 72;
+        canvas.width = genislik + bosluk * 2;
+        canvas.height = yukseklikler[0] + yukseklikler[1] + baslikYuksekligi * 2 + bosluk * 3;
+        const cizim = canvas.getContext('2d');
+        if (!cizim) throw new Error('Resim oluşturulamadı.');
+        cizim.fillStyle = '#fff';
+        cizim.fillRect(0, 0, canvas.width, canvas.height);
+        cizim.fillStyle = '#1e466e';
+        cizim.font = 'bold 36px sans-serif';
+        cizim.fillText('BENZİNLİK VARDİYASI', bosluk, bosluk + 36);
+        cizim.drawImage(tabloResimleri[0], bosluk, bosluk + baslikYuksekligi, genislik, yukseklikler[0]);
+        const marketY = bosluk * 2 + baslikYuksekligi + yukseklikler[0];
+        cizim.fillText('MARKET VARDİYASI', bosluk, marketY + 36);
+        cizim.drawImage(tabloResimleri[1], bosluk, marketY + baslikYuksekligi, genislik, yukseklikler[1]);
+        const blob = await new Promise(resolve => canvas.toBlob(resolve, 'image/png'));
+        if (!blob) throw new Error('Resim dosyası oluşturulamadı.');
         const a = document.createElement('a');
-        a.download = 'benzinlik_vardiya.png';
+        a.download = 'benzinlik_market_vardiya.png';
         a.href = URL.createObjectURL(blob);
         a.click();
-        alert("Tablo resmi indirildi. WhatsApp'tan gönderebilirsiniz.");
+        setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+        alert("Benzinlik ve market vardiyaları tek resim olarak indirildi. WhatsApp'ta bu resmi seçip gönderebilirsiniz.");
         window.open('https://web.whatsapp.com/', '_blank');
-    });
+    } catch (e) {
+        console.error('WhatsApp vardiya resmi oluşturulamadı', e);
+        alert('Vardiya resmi oluşturulamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.');
+    }
 }
 
 function yazdirmaOlceginiAyarla() {

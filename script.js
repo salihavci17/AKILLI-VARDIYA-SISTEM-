@@ -35,6 +35,7 @@ const saatler = {
 const vardiyaTipleri = ['gece', 'araSabah', 'sabah', 'araAksam', 'aksam'];
 const KAPASITE = { gece: 2, araSabah: 1, sabah: 3, araAksam: 1, aksam: 3 };
 const MAX_KADIN = 2;
+const MAX_KADIN_AKSAM = 1;
 
 // Vardiyalar saat aralığı olarak tanımlıdır: [başlangıç, bitiş] (gün içi saat, 24 = gece yarısı)
 const VARDIYA_SAATLERI = {
@@ -100,6 +101,8 @@ function kopya(obj) { return JSON.parse(JSON.stringify(obj)); }
 function getKadinlar() { return personeller.filter(p => p.cinsiyet === "K").map(p => p.isim); }
 
 function personelBul(isim) { return personeller.find(p => p.isim === isim); }
+
+function personelAktifMi(personel) { return personel?.aktif !== false; }
 
 // ============ KURAL KONTROLLERİ (Benzinlik) ============
 function izinKontrol(isim, tarih) {
@@ -733,10 +736,32 @@ function vardiyaUret(gunAdet, baslangic, hafizaKullan, deneme) {
             const hsPuan = haftasonu ? s.haftaSonuSaat + gecmisDeger(p.isim, 'hs') * REFERANS_SAAT : 0;
             const sira = deneme === 0 ? ((idx - gun) % n + n) % n : rng() * n;
             const son7 = s.gunluk.slice(-6).reduce((t, x) => t + x, 0);
-            return oran * 1000 + gecePuan * 20 + hsPuan * 10 + son7 * 3 + sira;
+            const aktif = personelAktifMi(p);
+            const durumTercihi = v === 'gece' ? (aktif ? 2000 : -1000)
+                : v === 'sabah' ? (aktif ? -800 : -300) : 0;
+            return oran * 1000 + gecePuan * 20 + hsPuan * 10 + son7 * 3
+                + durumTercihi + sira;
         };
         const puanlar = Object.fromEntries(vardiyaTipleri.map(v => [v,
             uygunPersoneller.map((p, idx) => puanla(p, idx, v))]));
+        const ekipDengePuani = (p, v) => {
+            if (!['gece', 'sabah'].includes(v) || !atama[v].length) return 0;
+            const aktifSayisi = atama[v].filter(isim => personelAktifMi(personelBul(isim))).length;
+            const pasifSayisi = atama[v].length - aktifSayisi;
+            return (aktifSayisi > pasifSayisi) === personelAktifMi(p) ? 2500 : -2500;
+        };
+        const durumOnceligi = (a, b, v) => {
+            if (v === 'aksam') {
+                return Number(!personelAktifMi(a.p)) - Number(!personelAktifMi(b.p));
+            }
+            if (!['gece', 'sabah'].includes(v) || !atama[v].length) return 0;
+            const aktifSayisi = atama[v].filter(isim => personelAktifMi(personelBul(isim))).length;
+            const pasifSayisi = atama[v].length - aktifSayisi;
+            if (aktifSayisi === pasifSayisi) return 0;
+            const aktifIsteniyor = aktifSayisi < pasifSayisi;
+            return Number(personelAktifMi(a.p) !== aktifIsteniyor)
+                - Number(personelAktifMi(b.p) !== aktifIsteniyor);
+        };
 
         const coz = (i) => {
             if (i === slotlar.length) return true;
@@ -745,17 +770,22 @@ function vardiyaUret(gunAdet, baslangic, hafizaKullan, deneme) {
             const kadinSayisi = atama[v].filter(x => personelBul(x).cinsiyet === "K").length;
             const sonIndex = atama[v].length
                 ? uygunPersoneller.findIndex(p => p.isim === atama[v][atama[v].length - 1]) : -1;
+            const sonAtanan = atama[v].length ? personelBul(atama[v][atama[v].length - 1]) : null;
             const adaylar = uygunPersoneller
                 .map((p, idx) => ({ p, idx }))
-                .filter(({ p, idx }) => idx > sonIndex && !kullanilan.has(p.isim)
+                .filter(({ p, idx }) => (idx > sonIndex
+                    || (sonAtanan && durumOnceligi({ p }, { p: sonAtanan }, v) < 0))
+                    && !kullanilan.has(p.isim)
                     && haftalikCalismaGun(hafta, p.isim) < 6
                     && calisabilir(p.isim, v, tarih, etkinOnceki, odunc)
-                    && !(p.cinsiyet === "K" && kadinSayisi >= MAX_KADIN))
-                .map(({ p, idx }) => ({ p, puan: puanlar[v][idx] }))
-                .sort((a, b) => v === 'gece'
-                    ? Number(etkinOnceki[b.p.isim] === 'sabah') - Number(etkinOnceki[a.p.isim] === 'sabah')
-                        || a.puan - b.puan
-                    : a.puan - b.puan);
+                    && !(p.cinsiyet === "K" && kadinSayisi >= (v === 'aksam' ? MAX_KADIN_AKSAM : MAX_KADIN)))
+                .map(({ p, idx }) => ({ p, puan: puanlar[v][idx] + ekipDengePuani(p, v) }))
+                .sort((a, b) => {
+                    const geceOnceligi = v === 'gece'
+                        ? Number(etkinOnceki[b.p.isim] === 'sabah') - Number(etkinOnceki[a.p.isim] === 'sabah')
+                        : 0;
+                    return geceOnceligi || durumOnceligi(a, b, v) || a.puan - b.puan;
+                });
             for (const { p } of adaylar) {
                 atama[v].push(p.isim);
                 kullanilan.add(p.isim);
@@ -1213,7 +1243,12 @@ function vardiyaListesiDogrula(gun, vardiya, yeniListe) {
         if (!dinlenmeYeterli(vardiya, yarinV)) return `${n} yarınki ${yarinV} vardiyasından önce yeterince dinlenemez (en az ${MIN_DINLENME_SAATI} saat).`;
         if (p.cinsiyet === 'K') kadin++;
     }
-    if (kadin > MAX_KADIN) return `Bir vardiyada en fazla ${MAX_KADIN} kadın çalışabilir.`;
+    const kadinSiniri = vardiya === 'aksam' ? MAX_KADIN_AKSAM : MAX_KADIN;
+    if (kadin > kadinSiniri) {
+        return vardiya === 'aksam'
+            ? '16:00-00:00 akşam vardiyasında en fazla bir kadın çalışabilir.'
+            : `Bir vardiyada en fazla ${MAX_KADIN} kadın çalışabilir.`;
+    }
     const bugunCalisan = new Set([
         ...diger,
         ...yeniListe,
@@ -1431,6 +1466,10 @@ function personelListesiniGoster() {
     $('personelListesi').innerHTML = personeller.map((p, idx) => `
         <div class="personel-card ${p.cinsiyet === 'E' ? 'erkek' : 'kadin'}">
             <strong>${esc(p.isim)}</strong>
+            <select aria-label="${esc(p.isim)} çalışma durumu" onchange="personelOzellikGuncelle(${idx}, 'aktif', this.value)">
+                <option value="aktif" ${personelAktifMi(p) ? 'selected' : ''}>Aktif</option>
+                <option value="pasif" ${personelAktifMi(p) ? '' : 'selected'}>Pasif</option>
+            </select>
             <select aria-label="${esc(p.isim)} cinsiyet" onchange="personelOzellikGuncelle(${idx}, 'cinsiyet', this.value)">
                 <option value="E" ${p.cinsiyet === 'E' ? 'selected' : ''}>Erkek</option>
                 <option value="K" ${p.cinsiyet === 'K' ? 'selected' : ''}>Kadın</option>
@@ -1503,7 +1542,7 @@ async function personelEkle() {
     if (personeller.some(p => p.isim === isim)) { alert("Bu personel zaten var"); return; }
     personeller.push({
         isim, cinsiyet: $('yeniCinsiyet').value, yetkinlik: $('yeniYetkinlik').value,
-        marketGorevli: false, marketYetkinlik: 'ikisi_de'
+        aktif: $('yeniDurum').value !== 'pasif', marketGorevli: false, marketYetkinlik: 'ikisi_de'
     });
     $('yeniIsim').value = '';
     personelListesiniGoster();
@@ -1512,6 +1551,7 @@ async function personelEkle() {
 
 window.personelOzellikGuncelle = async (idx, alan, deger) => {
     const izinliDegerler = {
+        aktif: ['aktif', 'pasif'],
         cinsiyet: ['E', 'K'],
         yetkinlik: Object.keys(YETKINLIK_ADLARI),
         marketGorevli: ['evet', 'hayir'],
@@ -1521,7 +1561,8 @@ window.personelOzellikGuncelle = async (idx, alan, deger) => {
         alert('Personel özelliği güncellenemedi: geçersiz seçim.');
         return;
     }
-    personeller[idx][alan] = alan === 'marketGorevli' ? deger === 'evet' : deger;
+    personeller[idx][alan] = alan === 'marketGorevli' ? deger === 'evet'
+        : alan === 'aktif' ? deger === 'aktif' : deger;
     personelListesiniGoster();
     await verisiDegisti();
     if (marketVardiyalarGuncel.length) {
@@ -2028,15 +2069,22 @@ function marketGunuKur(tarih, calisanlar, izinli, onceki, sayac, ekKisit = () =>
     if (!havuz.length) return null;
     const saatDegeri = (p) => sayac[p.isim] || { saat: 0, geceSaat: 0 };
     // Saat bazlı denge: toplam ve gece saatlerinin karelerini en aza indirir
-    let en = null, enPuan = Infinity;
+    let en = null, enPuan = Infinity, enDurumPuani = Infinity;
     for (const perm of havuz) {
+        const durumPuani = perm.reduce((toplam, p, i) => toplam
+            + (slotlar[i].startsWith('gece') && personelAktifMi(p) ? 1 : 0)
+            + (slotlar[i] === 'aksam8' && !personelAktifMi(p) ? 1 : 0), 0);
         const puan = perm.reduce((t, p, i) => {
             const sure = vardiyaSuresi(slotlar[i]);
             const toplam = saatDegeri(p).saat + sure;
             const gece = saatDegeri(p).geceSaat + (slotlar[i].startsWith('gece') ? sure : 0);
             return t + toplam * toplam + gece * gece;
         }, 0);
-        if (puan < enPuan) { enPuan = puan; en = perm; }
+        if (durumPuani < enDurumPuani || (durumPuani === enDurumPuani && puan < enPuan)) {
+            enDurumPuani = durumPuani;
+            enPuan = puan;
+            en = perm;
+        }
     }
     en.forEach((p, i) => {
         if (!sayac[p.isim]) return;
@@ -2139,6 +2187,7 @@ function marketOduncTaslakKur(gun, personel, hafizaKullan, oncekiDonemVardiyasi 
     const odunc = {
         isim: personel.isim,
         cinsiyet: personel.cinsiyet,
+        aktif: personelAktifMi(personelBul(personel.isim)),
         yetkinlik: personel.marketYetkinlik || 'ikisi_de',
         marketGorevli: true,
         odunc: true
@@ -2296,7 +2345,7 @@ function ortakMarketYenidenPlanla(taslak, baslangic, oncekiDonemVardiyasi, benzi
         const oduncAdaylari = v.tip === 'izin_gunu'
             ? personeller.filter(p => p.marketGorevli && !izinKontrol(p.isim, tarih)
                 && !marketPersoneller.some(m => m.isim === p.isim))
-                .map(p => ({ isim:p.isim, cinsiyet:p.cinsiyet,
+                .map(p => ({ isim:p.isim, cinsiyet:p.cinsiyet, aktif:personelAktifMi(p),
                     yetkinlik:p.marketYetkinlik || 'ikisi_de', marketGorevli:true, odunc:true }))
             : [null];
         oduncAdaylari.sort((a, b) => (yuk[a?.isim]?.toplam || 0) - (yuk[b?.isim]?.toplam || 0));
@@ -2317,12 +2366,15 @@ function ortakMarketYenidenPlanla(taslak, baslangic, oncekiDonemVardiyasi, benzi
                     return i !== 0 || !izinDonusu;
                 });
                 if (!uygun) continue;
+                const durumPuani = perm.reduce((sum, p, i) => sum
+                    + (i === 0 && personelAktifMi(p) ? 1 : 0)
+                    + (i === 2 && !personelAktifMi(p) ? 1 : 0), 0);
                 const puan = perm.reduce((sum, p, i) => sum
                     + (yuk[p.isim]?.toplam || 0) + (i === 0 ? (yuk[p.isim]?.gece || 0) * 2 : 0), 0);
-                secenekler.push({ perm, puan });
+                secenekler.push({ perm, puan, durumPuani });
             }
         }
-        secenekler.sort((a, b) => a.puan - b.puan);
+        secenekler.sort((a, b) => a.durumPuani - b.durumPuani || a.puan - b.puan);
         if (!secenekler.length && !hata) hata = `Denenen bir market planında ${tarihEtiketi(tarih)} günü üç kişi yetkinlik ve önceki günün dinlenmesiyle eşleştirilemedi.`;
         for (const { perm } of secenekler) {
             const yeni = { tarih, tip:'normal', gece8:[perm[0]], sabah8:[perm[1]], aksam8:[perm[2]] };
@@ -2634,6 +2686,10 @@ function marketPersonelListesiniGoster() {
         <div class="personel-card ${p.cinsiyet === 'E' ? 'erkek' : 'kadin'}">
             ${p.cinsiyet === 'E' ? '👨' : '👩'} <strong>${esc(p.isim)}</strong>
             <span style="font-size:11px; background:#e2e8f0; padding:2px 8px; border-radius:20px;">${yet} | ${ek}</span>
+            <select aria-label="${esc(p.isim)} aktiflik durumu" onchange="marketPersonelAktiflikGuncelle(${idx}, this.value)">
+                <option value="aktif"${personelAktifMi(p) ? ' selected' : ''}>Aktif</option>
+                <option value="pasif"${personelAktifMi(p) ? '' : ' selected'}>Pasif</option>
+            </select>
             ${izinTercihi}
             ${izinDonusu}
             <button onclick="marketPersonelSil(${idx})">✖</button>
@@ -2645,7 +2701,11 @@ async function marketPersonelEkle() {
     const isim = $('marketYeniIsim').value.trim().toLocaleUpperCase('tr-TR');
     if (!isim) { alert("Market personel adı girin"); return; }
     if (marketPersoneller.some(p => p.isim === isim)) { alert("Bu market personeli zaten var!"); return; }
-    const kisi = { isim, cinsiyet: $('marketYeniCinsiyet').value, yetkinlik: $('marketYeniYetkinlik').value };
+    const kisi = {
+        isim, cinsiyet: $('marketYeniCinsiyet').value,
+        aktif: $('marketYeniDurum').value !== 'pasif',
+        yetkinlik: $('marketYeniYetkinlik').value
+    };
     if ($('marketKadro').value === 'gecici') {
         const bas = $('marketGeciciBas').value, bit = $('marketGeciciBit').value;
         if (!bas || !bit) { alert("Geçici personel için çalışabileceği ilk ve son günü girin"); return; }
@@ -2662,6 +2722,7 @@ async function marketPersonelEkle() {
     }
     marketPersoneller.push(kisi);
     $('marketYeniIsim').value = '';
+    $('marketYeniDurum').value = 'aktif';
     $('marketYeniIzinGunu').value = 'otomatik';
     marketPersonelListesiniGoster();
     await veriKaydet();
@@ -2672,6 +2733,18 @@ window.marketPersonelSil = async function (idx) {
     const uyari = marketVardiyalarGuncel.length ? ' Mevcut çizelge korunur; personeli çizelgeden ayrıca düzenleyin.' : '';
     if (!confirm(`${marketPersoneller[idx].isim} silinsin mi?${uyari}`)) return;
     marketPersoneller.splice(idx, 1);
+    marketPersonelListesiniGoster();
+    await veriKaydet();
+    await marketKadroDegisinceYenile();
+};
+
+window.marketPersonelAktiflikGuncelle = async function (idx, deger) {
+    const personel = marketPersoneller[idx];
+    if (!personel || !['aktif', 'pasif'].includes(deger)) {
+        alert('Market personelinin durumu güncellenemedi: geçersiz seçim.');
+        return;
+    }
+    personel.aktif = deger === 'aktif';
     marketPersonelListesiniGoster();
     await veriKaydet();
     await marketKadroDegisinceYenile();
@@ -2952,7 +3025,7 @@ function marketOduncYerlesimi(gun, p) {
     if (!benzinlikYedekMi(p.isim, v.tarih)) return null;
     if (ortakCalismaGunuSayisi(p.isim, v.tarih) >= 6) return null;
     const odunc = {
-        isim: p.isim, cinsiyet: p.cinsiyet, yetkinlik: p.marketYetkinlik || 'ikisi_de',
+        isim: p.isim, cinsiyet: p.cinsiyet, aktif: personelAktifMi(p), yetkinlik: p.marketYetkinlik || 'ikisi_de',
         marketGorevli: true, odunc: true
     };
     if (Object.values(marketAlanlari(v)).flat().some(x => x?.isim === p.isim)) return null;

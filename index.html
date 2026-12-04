@@ -41,6 +41,7 @@
         <h2>🏪 MARKET VARDİYASI (3 Personel)</h2>
         <div class="market-uyari">
             📌 Kalıcı personel eklerken izin günü varsayılan olarak "Sistem seçsin" olur. Personel kartından otomatik seçimi değiştirebilir veya sabit bir gün belirleyebilirsiniz. Sistem otomatik günleri vardiya oluşturulurken uygun geçici/ödünç desteğine göre dağıtır.<br>
+            📌 Market personellerinde de aktif/pasif durumu seçilebilir; aktifler akşama, pasifler gece vardiyasına öncelik alır.<br>
             📌 Haftalık izin günleri sistem tarafından atanır. Düzenle modunda her günün izinlisini ve vardiya personelini seçebilirsiniz; değişiklikler seçilen gün için geçerlidir.<br>
             📌 Sadece gece çalışan bir personel için kartında izin dönüşünde gündüz çalışmasına ayrıca izin verebilirsiniz; bu seçenek diğer günlerin yetkinliğini değiştirmez.<br>
             Normal gün: 3 kişi 8 saat (00-08, 08-16, 16-00)<br>
@@ -52,6 +53,7 @@
         <div class="form-row">
             <input type="text" id="marketYeniIsim" placeholder="Personel adı">
             <select id="marketYeniCinsiyet"><option value="E">Erkek</option><option value="K">Kadın</option></select>
+            <select id="marketYeniDurum" aria-label="Yeni market personelinin aktiflik durumu"><option value="aktif">Aktif</option><option value="pasif">Pasif</option></select>
             <select id="marketYeniYetkinlik">
                 <option value="ikisi_de">İkisi de</option><option value="sadece_gece">Sadece Gece</option><option value="sadece_gunduz">Sadece Gündüz</option>
             </select>
@@ -89,8 +91,9 @@
     <div class="kart">
         <h2>⛽ BENZİNLİK VARDİYASI</h2>
         <div class="kurallar-grid">
-            <div class="kural-item">✅ Kadınlar gece çalışmaz</div><div class="kural-item">✅ Max 2 kadın / vardiya</div>
+            <div class="kural-item">✅ Kadınlar gece çalışmaz</div><div class="kural-item">✅ Akşam en fazla 1, diğer vardiyalarda en fazla 2 kadın</div>
             <div class="kural-item">✅ Gece 2, sabah ve akşam normalde 3 kişi; gerekirse sabah ve akşama ek personel. Uygun kadın personel varsa ara vardiyalar.</div>
+            <div class="kural-item">✅ Akşam vardiyası erkek ağırlıklı; pasif personel çoğunlukla aktif personelle gece/gündüz, aktif personel gündüz/akşam çalışır.</div>
             <div class="kural-item">✅ Haftada kişi başına bir, günde 1–2 haftalık izin; yıllık izin ayrıca. Diğer uygun personel vardiyaya dağıtılır.</div>
             <div class="kural-item">✅ HAFIZALI</div><div class="kural-item">✅ Düzenlenebilir</div>
         </div>
@@ -112,10 +115,11 @@
     </div>
 
     <div class="kart"><h2>👥 BENZİNLİK PERSONEL YÖNETİMİ</h2>
-        <p>Her personelin market görevi uygunluğunu ve vardiya yetkinliğini aşağıdaki listeden ayrı ayrı düzenleyebilirsiniz. Ortak vardiya oluşturma yalnızca market için işaretlenen benzinlik personelini kullanır.</p>
+        <p>Her personelin aktif/pasif durumunu, market görevi uygunluğunu ve vardiya yetkinliğini aşağıdan düzenleyebilirsiniz. Vardiya oluşturma aktif/pasif tercihini ve akşam vardiyasındaki tek kadın sınırını gözetir. Ortak vardiya oluşturma yalnızca market için işaretlenen benzinlik personelini kullanır.</p>
         <div class="form-row">
             <input type="text" id="yeniIsim" placeholder="Personel adı">
             <select id="yeniCinsiyet"><option value="E">Erkek</option><option value="K">Kadın</option></select>
+            <select id="yeniDurum" aria-label="Yeni personelin aktiflik durumu"><option value="aktif">Aktif</option><option value="pasif">Pasif</option></select>
             <select id="yeniYetkinlik">
                 <option value="hepsi">Tüm Vardiyalar</option><option value="sabah_aksam">Sabah+Akşam</option>
                 <option value="sadece_sabah">Sadece Sabah</option><option value="sadece_aksam">Sadece Akşam</option>

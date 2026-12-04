@@ -93,6 +93,40 @@ test('13 uygun personelde izin dışındaki herkes ek sabah veya akşam kadrosun
     }
 });
 
+test('akşam vardiyasına en fazla bir kadın atanır', () => {
+    const context = uygulama();
+    personelSayisi(context, 8, 4);
+    const sonuc = vm.runInContext('vardiyaOlusturYeni(7, new Date(2026, 10, 16), false, 10)', context);
+    assert.equal(sonuc.hata, undefined);
+    for (const gun of sonuc.vardiyalar) {
+        assert.ok(gun.aksam.filter(isim =>
+            vm.runInContext(`personelBul(${JSON.stringify(isim)}).cinsiyet === 'K'`, context)).length <= 1);
+    }
+});
+
+test('pasif personel gece-gündüzü aktiflerle paylaşır, aktif personel akşam vardiyasına öncelik alır', () => {
+    const context = uygulama();
+    personelSayisi(context, 12, 0);
+    vm.runInContext(`
+        personeller.forEach((p, i) => { p.aktif = i < 8; });
+    `, context);
+    const sonuc = vm.runInContext('vardiyaUret(7, new Date(2026, 10, 16), false, 0)', context);
+    assert.equal(sonuc.hata, undefined);
+    const vardiyaDurumSayisi = tip => sonuc.vardiyalar.flatMap(gun => gun[tip])
+        .reduce((sayilar, isim) => {
+            const aktif = vm.runInContext(`personelAktifMi(personelBul(${JSON.stringify(isim)}))`, context);
+            sayilar[aktif ? 'aktif' : 'pasif']++;
+            return sayilar;
+        }, { aktif: 0, pasif: 0 });
+    const gece = vardiyaDurumSayisi('gece');
+    const aksam = vardiyaDurumSayisi('aksam');
+    assert.ok(Math.abs(gece.aktif - gece.pasif) <= 2);
+    assert.ok(aksam.aktif > aksam.pasif);
+    assert.ok(sonuc.vardiyalar.filter(gun => gun.sabah.some(isim =>
+        vm.runInContext(`personelAktifMi(personelBul(${JSON.stringify(isim)}))`, context))
+        && gun.sabah.some(isim => !vm.runInContext(`personelAktifMi(personelBul(${JSON.stringify(isim)}))`, context))).length >= 5);
+});
+
 test('haftada herkes bir kez izin alır; yeterli kapasitede ikinci izin başka personele verilir', () => {
     const context = uygulama();
     const personeller = personelSayisi(context, 6, 4);
@@ -180,6 +214,21 @@ test('elle düzenlemede sabah ve akşama ek kişi eklenebilir ama gece sınırı
     assert.equal(vm.runInContext("vardiyaListesiDogrula(0, 'sabah', ['E0','E1','E2','E3'])", context), null);
     assert.equal(vm.runInContext("vardiyaListesiDogrula(0, 'aksam', ['E0','E1','E2','E3'])", context), null);
     assert.match(vm.runInContext("vardiyaListesiDogrula(0, 'gece', ['E0','E1','E2'])", context), /en fazla 2/);
+});
+
+test('elle düzenlemede akşam vardiyasına ikinci kadın eklenemez', () => {
+    const context = uygulama();
+    personelSayisi(context, 3, 3);
+    vm.runInContext(`
+        vardiyalarGuncel = [{
+            tarih:new Date(2026, 10, 19), gece:[], araSabah:[], sabah:[], araAksam:[],
+            aksam:['E0','K0'], haftalikIzinli:'E2', haftalikIzinliler:['E2'], izinli:['E2']
+        }];
+    `, context);
+    assert.equal(
+        vm.runInContext("vardiyaListesiDogrula(0, 'aksam', ['E0','K0','K1'])", context),
+        '16:00-00:00 akşam vardiyasında en fazla bir kadın çalışabilir.'
+    );
 });
 
 test('yedek yokken iki personelin haftalık izinleri güvenli biçimde karşılıklı değiştirilebilir', () => {
@@ -687,14 +736,19 @@ test('existing petrol staff can be updated for market eligibility and skill', as
     const context = uygulama();
     personelSayisi(context, 1, 0);
     vm.runInContext('personelListesiniGoster()', context);
+    assert.match(context.elements.get('personelListesi').innerHTML, /çalışma durumu/);
+    assert.match(context.elements.get('personelListesi').innerHTML, /Aktif/);
     assert.match(context.elements.get('personelListesi').innerHTML, /Market: Hayır/);
     assert.match(context.elements.get('personelListesi').innerHTML, /Market: Gece\+Gündüz/);
     await vm.runInContext(`
+        window.personelOzellikGuncelle(0, 'aktif', 'pasif');
         window.personelOzellikGuncelle(0, 'marketGorevli', 'evet');
         window.personelOzellikGuncelle(0, 'marketYetkinlik', 'sadece_gece');
     `, context);
+    assert.equal(vm.runInContext('personeller[0].aktif', context), false);
     assert.equal(vm.runInContext('personeller[0].marketGorevli', context), true);
     assert.equal(vm.runInContext('personeller[0].marketYetkinlik', context), 'sadece_gece');
+    assert.equal(JSON.parse(context.saved.get('guzelel_personeller'))[0].aktif, false);
     assert.equal(JSON.parse(context.saved.get('guzelel_personeller'))[0].marketGorevli, true);
 });
 

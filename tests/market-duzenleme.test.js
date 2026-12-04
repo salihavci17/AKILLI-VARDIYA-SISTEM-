@@ -170,6 +170,20 @@ test('market vardiyası yetkinlik ve saatlik dinlenme sağlanamazsa geçersiz at
     assert.equal(sonuc, null);
 });
 
+test('market vardiyasında pasif personel geceye, aktif personel akşama öncelik alır', () => {
+    const { context } = uygulama();
+    const sonuc = vm.runInContext(`(() => {
+        marketPersoneller[0].aktif = true;
+        marketPersoneller[1].aktif = false;
+        marketPersoneller[2].aktif = true;
+        const sayac = Object.fromEntries(marketPersoneller.map(p =>
+            [p.isim, { saat: 0, geceSaat: 0 }]));
+        return marketGunuKur(new Date(2026, 11, 7), marketPersoneller, null, {}, sayac);
+    })()`, context);
+    assert.equal(sonuc.gece8[0].isim, 'B');
+    assert.ok(sonuc.aksam8[0].isim !== 'B');
+});
+
 test('önceki haftanın tarayıcıya kaydedilmiş vardiyası yeni hafta planına dahil edilir', () => {
     const { context } = uygulama();
     const oncekiKayit = JSON.stringify([{
@@ -424,15 +438,30 @@ test('new permanent market staff default to automatic leave and can choose a fix
         marketKadroDegisinceYenile = async () => {};
         $('marketYeniIsim').value = 'D';
         $('marketYeniCinsiyet').value = 'E';
+        $('marketYeniDurum').value = 'pasif';
         $('marketYeniYetkinlik').value = 'ikisi_de';
         $('marketKadro').value = 'kalici';
         $('marketYeniIzinGunu').value = 'otomatik';
     `, context);
     await vm.runInContext('marketPersonelEkle()', context);
+    assert.equal(vm.runInContext('marketPersoneller[2].aktif', context), false);
     assert.equal(vm.runInContext('marketPersoneller[2].izinTercihi', context), null);
     assert.equal(vm.runInContext('marketPersoneller[2].izinGunu', context), undefined);
     await vm.runInContext("marketIzinTercihiGuncelle(2, '5')", context);
     assert.equal(vm.runInContext('marketPersoneller[2].izinTercihi', context), 5);
+});
+
+test('market staff can be marked passive and the choice persists on the staff record', async () => {
+    const { context, elemanlar } = uygulama();
+    vm.runInContext(`
+        veriKaydet = async () => {};
+        marketKadroDegisinceYenile = async () => {};
+        marketPersonelListesiniGoster();
+    `, context);
+    assert.match(elemanlar.get('marketPersonelListesi').innerHTML, /Aktif/);
+    await vm.runInContext("window.marketPersonelAktiflikGuncelle(0, 'pasif')", context);
+    assert.equal(vm.runInContext('marketPersoneller[0].aktif', context), false);
+    assert.match(elemanlar.get('marketPersonelListesi').innerHTML, /Pasif/);
 });
 
 test('automatic leave assignment prefers a supported day and avoids manually fixed days', () => {

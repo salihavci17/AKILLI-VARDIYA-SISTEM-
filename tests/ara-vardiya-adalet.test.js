@@ -128,6 +128,39 @@ test('haftalık takvimde günlük dinlenme ve ara vardiya kuralları korunur', (
     }
 });
 
+test('izin dönüşü benzinlikte 00:00 vardiyasını engeller ama 07:00 vardiyasına izin verir', () => {
+    const context = uygulama();
+    personelSayisi(context, 6, 4);
+    vm.runInContext(`
+        const oncekiTarih = new Date(2026, 10, 18);
+        const donusTarihi = new Date(2026, 10, 19);
+        izinler = [{ personel: 'E0', baslangic: '2026-11-18', bitis: '2026-11-18' }];
+        vardiyalarGuncel = [
+            { tarih: oncekiTarih, gece: [], araSabah: [], sabah: [], araAksam: [], aksam: [],
+                haftalikIzinli: 'E1', haftalikIzinliler: ['E1'], ekIzinliler: [], izinli: ['E1'] },
+            { tarih: donusTarihi, gece: [], araSabah: [], sabah: [], araAksam: [], aksam: [],
+                haftalikIzinli: 'E2', haftalikIzinliler: ['E2'], ekIzinliler: [], izinli: ['E2'] }
+        ];
+    `, context);
+
+    assert.match(
+        vm.runInContext("vardiyaListesiDogrula(1, 'gece', ['E0'])", context),
+        /izin dönüşü 00:00-08:00/
+    );
+    assert.equal(vm.runInContext("vardiyaListesiDogrula(1, 'araSabah', ['K0'])", context), null);
+
+    vm.runInContext(`
+        izinler = [];
+        vardiyalarGuncel[0].haftalikIzinli = 'E0';
+        vardiyalarGuncel[0].haftalikIzinliler = ['E0'];
+        vardiyalarGuncel[0].izinli = ['E0'];
+    `, context);
+    assert.match(
+        vm.runInContext("vardiyaListesiDogrula(1, 'gece', ['E0'])", context),
+        /izin dönüşü 00:00-08:00/
+    );
+});
+
 test('yıllık izin haftalık izinden ayrı kalır ve elle ara vardiyaya yalnız uygun kadın eklenir', () => {
     const context = uygulama();
     personelSayisi(context, 6, 4);

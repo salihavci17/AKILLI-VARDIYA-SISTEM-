@@ -194,6 +194,55 @@ test('önceki haftanın tarayıcıya kaydedilmiş vardiyası yeni hafta planına
     assert.match(vm.runInContext('marketDinlenmeIhlali(0)', context), /C için 7 Aralık Pazartesi günü dinlenme 0 saat/);
 });
 
+test('market izin dönüşünde gece vardiyası engellenir; pazar izinli personel ertesi gün geceye atanmaz', () => {
+    const { context, mesajlar } = uygulama();
+    vm.runInContext(`
+        marketPersoneller.forEach((p, i) => p.izinTercihi = i + 2);
+        const oncekiTarih = new Date(2026, 10, 17);
+        const donusTarihi = new Date(2026, 10, 18);
+        izinler = [{ personel: 'A', baslangic: '2026-11-17', bitis: '2026-11-17' }];
+        const izinDonusleri = new Set(marketPersoneller
+            .filter(p => oncekiGunIzinDonusuMu(p.isim, donusTarihi))
+            .map(p => p.isim));
+        const dogrudan = marketGunuKur(
+            donusTarihi, marketPersoneller, null, {}, marketSayac(),
+            () => true, false, izinDonusleri
+        );
+        window.izinDonusuVardiyasi = marketOncekiVardiyalar(dogrudan).A;
+        window.yillikIzinDonusu = izinDonusleri.has('A');
+        izinler = [];
+        marketVardiyalarGuncel = [{
+            tarih: oncekiTarih, tip: 'izin_gunu',
+            gecePersonel: marketPersoneller[2], gunduzPersonel: marketPersoneller[1],
+            izinli: marketPersoneller[0]
+        }];
+        window.marketOncekiIzinli = oncekiGunIzinDonusuMu(
+            'A', donusTarihi, null, marketGununuBul(oncekiTarih)
+        );
+        const sonuc = marketVardiyaOlustur(1, donusTarihi);
+        window.marketIzinDonusu = sonuc.vardiyalar[0];
+    `, context);
+
+    assert.notEqual(vm.runInContext('window.izinDonusuVardiyasi', context), 'gece8');
+    assert.equal(vm.runInContext('window.yillikIzinDonusu', context), true);
+    assert.equal(vm.runInContext('window.marketOncekiIzinli', context), true);
+    assert.notEqual(vm.runInContext('window.marketIzinDonusu.gecePersonel?.isim', context), 'A');
+
+    vm.runInContext(`
+        marketVardiyalarGuncel = [
+            { tarih:new Date(2026, 10, 17), tip:'izin_gunu',
+                gecePersonel:marketPersoneller[2], gunduzPersonel:marketPersoneller[1],
+                izinli:marketPersoneller[0] },
+            { tarih:new Date(2026, 10, 18), tip:'normal',
+                gece8:[marketPersoneller[1]], sabah8:[marketPersoneller[0]],
+                aksam8:[marketPersoneller[2]], izinli:null }
+        ];
+        marketDuzenlemeModu = true;
+        marketVardiyaKisiDegistir(1, 'gece8', marketPersoneller[0]);
+    `, context);
+    assert.match(mesajlar.at(-1), /izin dönüşü/);
+});
+
 test('iptal düzenlemeye başlamadan önce görülen çizelgeyi geri getirir', async () => {
     const { context } = uygulama();
     vm.runInContext("marketDuzenlemeModunuAc(); marketIzinliDegistir(0, 'A')", context);

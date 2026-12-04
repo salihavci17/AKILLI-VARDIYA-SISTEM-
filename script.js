@@ -156,9 +156,56 @@ function gundekiVardiya(v, isim) {
     return vardiyaTipleri.find(t => (v[t] || []).includes(isim)) || null;
 }
 
+function kayitliVardiyaGununuBul(onek, tarih, gunCarpani = 1) {
+    const anahtar = tarihAnahtar(tarih);
+    if (typeof localStorage === 'undefined') return null;
+    const donemler = [];
+    try {
+        for (let i = 0; i < localStorage.length; i++) {
+            const kayitAnahtari = localStorage.key(i);
+            const eslesme = new RegExp(`^${onek}_(\\d{4}-\\d{2}-\\d{2})_(\\d+)$`).exec(kayitAnahtari || '');
+            if (!eslesme) continue;
+            const baslangic = tarihCoz(eslesme[1]);
+            const ofset = tarihSirasi(tarihCoz(anahtar)) - tarihSirasi(baslangic);
+            if (ofset < 0 || ofset >= Number(eslesme[2]) * gunCarpani) continue;
+            donemler.push({ anahtar: kayitAnahtari, baslangic: eslesme[1] });
+        }
+    } catch (e) {
+        console.error('Önceki vardiya dönemi okunamadı', e);
+        return null;
+    }
+    donemler.sort((a, b) => b.baslangic.localeCompare(a.baslangic));
+    for (const donem of donemler) {
+        const kayit = yerelOku(donem.anahtar);
+        const gun = Array.isArray(kayit) && kayit.find(v => tarihAnahtar(v.tarih) === anahtar);
+        if (gun) return gun;
+    }
+    return null;
+}
+
+function benzinlikGununuBul(tarih) {
+    return vardiyalarGuncel.find(v => tarihAnahtar(v.tarih) === tarihAnahtar(tarih))
+        || kayitliVardiyaGununuBul('guzelel_takvim', tarih);
+}
+
+function marketGununuBul(tarih) {
+    return marketVardiyalarGuncel.find(v => tarihAnahtar(v.tarih) === tarihAnahtar(tarih))
+        || kayitliVardiyaGununuBul('guzelel_market_takvim', tarih, 7);
+}
+
+function oncekiGunIzinDonusuMu(isim, tarih, benzinOnceki = null, marketOnceki = null) {
+    const oncekiTarih = gunEkle(tarih, -1);
+    if (izinKontrol(isim, oncekiTarih)) return true;
+    const fuel = benzinOnceki || benzinlikGununuBul(oncekiTarih);
+    const market = marketOnceki || marketGununuBul(oncekiTarih);
+    if (fuel && [...haftalikIzinIsimleri(fuel), ...ekIzinliIsimleri(fuel)].includes(isim)) return true;
+    return marketIzinliler(market).some(p => (typeof p === 'string' ? p : p.isim) === isim);
+}
+
 // onceki: dünkü vardiya ({isim: vardiya}). İki vardiya arası en az MIN_DINLENME_SAATI saat olmalı.
 function calisabilir(isim, vardiya, tarih, onceki, odunc = {}) {
     if (izinKontrol(isim, tarih)) return false;
+    if (vardiya === 'gece' && odunc.izinDonusleri?.has(isim)) return false;
     // Markete ödünç verilen personel o gün benzinlikte çalışamaz; vardiyaları arası dinlenme de korunur
     if (odunc.bugun?.[isim]) return false;
     if (odunc.yarin?.[isim] && !dinlenmeYeterli(vardiya, odunc.yarin[isim])) return false;
@@ -515,7 +562,13 @@ function vardiyaUret(gunAdet, baslangic, hafizaKullan, deneme) {
         const marketBugun = marketCalismaHaritasi(tarih);
         const marketYarin = marketCalismaHaritasi(gunEkle(tarih, 1));
         const marketDun = marketCalismaHaritasi(gunEkle(tarih, -1));
-        const odunc = { bugun: marketBugun, yarin: marketYarin };
+        const oncekiTarih = gunEkle(tarih, -1);
+        const oncekiBenzinGun = gun > 0 ? vardiyalar[gun - 1] : benzinlikGununuBul(oncekiTarih);
+        const oncekiMarketGun = marketGununuBul(oncekiTarih);
+        const izinDonusleri = new Set(personeller
+            .filter(p => oncekiGunIzinDonusuMu(p.isim, tarih, oncekiBenzinGun, oncekiMarketGun))
+            .map(p => p.isim));
+        const odunc = { bugun: marketBugun, yarin: marketYarin, izinDonusleri };
         const etkinOnceki = { ...onceki, ...marketDun };
         const uygunPersoneller = personeller.filter(p => !izinKontrol(p.isim, tarih) && !marketBugun[p.isim]);
         const enFazlaVardiya = uygunPersoneller.length - 3;
@@ -532,7 +585,8 @@ function vardiyaUret(gunAdet, baslangic, hafizaKullan, deneme) {
             const hsPuan = haftasonu ? s.haftaSonuSaat + gecmisDeger(p.isim, 'hs') * REFERANS_SAAT : 0;
             const sira = deneme === 0 ? ((idx - gun) % n + n) % n : rng() * n;
             const son7 = s.gunluk.slice(-6).reduce((t, x) => t + x, 0);
-            return oran * 1000 + gecePuan * 20 + hsPuan * 10 + son7 * 3 + sira;
+            const haftalikIzinOnceligi = haftalikIzinSayilari[hafta]?.[p.isim] ? -10000 : 0;
+            return haftalikIzinOnceligi + oran * 1000 + gecePuan * 20 + hsPuan * 10 + son7 * 3 + sira;
         };
 
         const coz = (i) => {
@@ -604,7 +658,11 @@ function vardiyaUret(gunAdet, baslangic, hafizaKullan, deneme) {
         buHaftaIzinSayisi[haftalikIzinli.isim] = (buHaftaIzinSayisi[haftalikIzinli.isim] || 0) + 1;
         const kalanIzinAdaylari = calisabilirler.filter(p => p.isim !== haftalikIzinli.isim
             && !buHaftaIzinSayisi[p.isim]);
-        const ikinciIzinli = calisabilirler.length >= 3 && kalanIzinAdaylari.length
+        const izinBekleyen = personeller.filter(p => !buHaftaIzinSayisi[p.isim]
+            && !izinKontrol(p.isim, tarih)).length;
+        const kalanGunSayisi = 6 - (gun % 7);
+        const ikinciIzinli = calisabilirler.length >= 3
+            && izinBekleyen > kalanGunSayisi && kalanIzinAdaylari.length
             ? kalanIzinAdaylari[0] : null;
         if (ikinciIzinli) {
             sayac[ikinciIzinli.isim].haftalikIzin++;
@@ -939,6 +997,11 @@ function vardiyaListesiDogrula(gun, vardiya, yeniListe) {
         if (diger.includes(n)) return `${n} aynı gün başka vardiyada çalışıyor.`;
         if (ekIzinliler.includes(n)) return `${n} ek izinli. Önce ek iznini kaldırın.`;
         if (izinKontrol(n, tarih)) return `${n} bu tarihte yıllık izinli.`;
+        if (vardiya === 'gece' && oncekiGunIzinDonusuMu(n, tarih,
+            dun || benzinlikGununuBul(gunEkle(tarih, -1)),
+            marketGununuBul(gunEkle(tarih, -1)))) {
+            return `${n} izin dönüşü 00:00-08:00 vardiyasına yazılamaz.`;
+        }
         if (!yetkinlikKontrol(n, vardiya) || !kuralKontrol(n, vardiya, tarih)) return `${n} bu vardiyada çalışamaz!`;
         const marketBugun = marketCalismaHaritasi(tarih);
         if (marketBugun[n]) return `${n} bu gün markette çalışıyor.`;
@@ -1671,15 +1734,19 @@ function marketGunCalisanlari(tarih, izinliIsim, sayac, haftaCalismaGunleri = {}
     return calisan;
 }
 
-function marketGunuKur(tarih, calisanlar, izinli, onceki, sayac, ekKisit = () => true, kesinKisit = false) {
+function marketGunuKur(tarih, calisanlar, izinli, onceki, sayac, ekKisit = () => true, kesinKisit = false, izinDonusleri = new Set()) {
     const slotlar = calisanlar.length >= 3 ? ['gece8', 'sabah8', 'aksam8'] : ['gece12', 'gunduz12'];
     const yetkinSlot = (k) => k.startsWith('gece') ? 'gece' : 'gunduz';
     const adaylar = permutasyonlar(calisanlar.slice(0, slotlar.length));
-    const dinlenmeOk = (perm) => perm.every((p, i) => dinlenmeYeterli(onceki[p.isim], slotlar[i]) && ekKisit(p, slotlar[i]));
+    const izinDonusuOk = (perm) => perm.every((p, i) =>
+        !(slotlar[i].startsWith('gece') && izinDonusleri.has(p.isim)));
+    const dinlenmeOk = (perm) => perm.every((p, i) =>
+        dinlenmeYeterli(onceki[p.isim], slotlar[i])
+        && ekKisit(p, slotlar[i]));
     const yetkinOk = (perm) => perm.every((p, i) => marketYetkin(p, yetkinSlot(slotlar[i])));
     const secenekler = [
-        adaylar.filter(p => dinlenmeOk(p) && yetkinOk(p)),
-        ...(kesinKisit ? [] : [adaylar.filter(dinlenmeOk), adaylar])
+        adaylar.filter(p => izinDonusuOk(p) && dinlenmeOk(p) && yetkinOk(p)),
+        ...(kesinKisit ? [] : [adaylar.filter(p => izinDonusuOk(p) && dinlenmeOk(p)), adaylar.filter(izinDonusuOk)])
     ];
     const havuz = secenekler.find(h => h.length) || [];
     if (!havuz.length) return null;
@@ -1763,7 +1830,15 @@ function marketVardiyaOlustur(haftaSayisi, baslangic) {
         const haftaSayac = haftaCalismaGunleri[hafta] || (haftaCalismaGunleri[hafta] = {});
         const calisanlar = marketGunCalisanlari(tarih, izinli?.isim, sayac, haftaSayac);
         const onceki = gun === 0 ? oncekiDonemVardiyasi : marketOncekiVardiyalar(vardiyalar[gun - 1]);
-        const yeni = marketGunuKur(tarih, calisanlar, izinli, onceki, sayac);
+        const oncekiTarih = gunEkle(tarih, -1);
+        const oncekiMarketGun = gun > 0 ? vardiyalar[gun - 1] : marketGununuBul(oncekiTarih);
+        const oncekiBenzinGun = benzinlikGununuBul(oncekiTarih);
+        const izinDonusleri = new Set(marketPersoneller
+            .filter(p => oncekiGunIzinDonusuMu(p.isim, tarih, oncekiBenzinGun, oncekiMarketGun))
+            .map(p => p.isim));
+        const yeni = marketGunuKur(
+            tarih, calisanlar, izinli, onceki, sayac, () => true, false, izinDonusleri
+        );
         if (!yeni) return { hata: `${tarih.toLocaleDateString('tr-TR')} günü için market vardiyası kurulamıyor.` };
         vardiyalar.push(yeni);
         for (const isim of Object.keys(marketOncekiVardiyalar(yeni))) {
@@ -2218,6 +2293,11 @@ function marketGunDogrula(gun, v) {
         if (!p) continue;
         if (isimler.has(p.isim) || izinliIsimleri.has(p.isim)) return 'Bir personel aynı gün birden fazla yerde olamaz.';
         isimler.add(p.isim);
+        if (slot.startsWith('gece') && oncekiGunIzinDonusuMu(
+            p.isim, v.tarih,
+            benzinlikGununuBul(gunEkle(v.tarih, -1)),
+            gun > 0 ? marketVardiyalarGuncel[gun - 1] : marketGununuBul(gunEkle(v.tarih, -1))
+        )) return `${p.isim} izin dönüşü 00:00'da başlayan vardiyaya yazılamaz.`;
         if (p.gecici && !geciciMusait(p, v.tarih)) return `${p.isim} bu tarihte çalışmaya müsait değil.`;
         if (!marketYetkin(p, slot.startsWith('gece') ? 'gece' : 'gunduz')) return `${p.isim} bu vardiya için yetkin değil.`;
         if (!ortakHaftaVardiyaYapabilir(p.isim, v.tarih)) return `${p.isim} bu hafta 6 gün çalışmış; haftalık izinini korumak için bu vardiyaya eklenemez.`;
@@ -2259,16 +2339,24 @@ function marketVardiyaYenidenKur(gun, izinliler, ekle = [], cikar = []) {
     calisanlar.push(...ekle.filter(p => !yeniIzinliIsimleri.has(p.isim)));
     const benzersizCalisanlar = [...new Map(calisanlar.filter(p => !cikarIsimleri.has(p.isim))
         .map(p => [p.isim, p])).values()];
-    const kisit = (p, slot) => dinlenmeYeterli(slot, yarin[p.isim])
+    const oncekiBenzinGun = benzinlikGununuBul(gunEkle(v.tarih, -1));
+    const izinDonusleri = new Set(marketPersoneller
+        .filter(p => oncekiGunIzinDonusuMu(p.isim, v.tarih, oncekiBenzinGun,
+            gun > 0 ? marketVardiyalarGuncel[gun - 1] : onceki))
+        .map(p => p.isim));
+    const kisit = (p, slot) => !(slot.startsWith('gece') && izinDonusleri.has(p.isim))
+        && dinlenmeYeterli(slot, yarin[p.isim])
         && (!p.odunc || !benzinlikCakisma(p.isim, v.tarih, slot));
     let yeni;
     if (benzersizCalisanlar.length >= 2) {
-        yeni = marketGunuKur(v.tarih, benzersizCalisanlar, izinliler[0] || null, onceki, marketSayac(), kisit, true);
+        yeni = marketGunuKur(v.tarih, benzersizCalisanlar, izinliler[0] || null, onceki,
+            marketSayac(), kisit, true, izinDonusleri);
     } else {
         const p = benzersizCalisanlar[0] || null;
         let gecePersonel = null, gunduzPersonel = null;
         if (p) {
-            if (marketYetkin(p, 'gece') && dinlenmeYeterli(onceki[p.isim], 'gece12') && kisit(p, 'gece12')) gecePersonel = p;
+            if (marketYetkin(p, 'gece') && !izinDonusleri.has(p.isim)
+                && dinlenmeYeterli(onceki[p.isim], 'gece12') && kisit(p, 'gece12')) gecePersonel = p;
             else if (marketYetkin(p, 'gunduz') && dinlenmeYeterli(onceki[p.isim], 'gunduz12') && kisit(p, 'gunduz12')) gunduzPersonel = p;
             else return null;
         }

@@ -839,6 +839,36 @@ test('joint schedule covers two market leave workers with two different one-day 
     }
 });
 
+test('joint generation stops immediately when the plan needs more distinct Jokers than available', () => {
+    const context = uygulama();
+    vm.runInContext(`
+        marketPersoneller = ['A','B','C'].map(isim =>
+            ({isim, cinsiyet:'E', yetkinlik:'ikisi_de'}));
+        personeller = [{
+            isim:'J0', cinsiyet:'E', yetkinlik:'hepsi', aktif:true,
+            joker:true, marketYetkinlik:'ikisi_de'
+        }];
+        const baslangic = new Date(2026, 11, 7);
+        marketSonBaslangic = baslangic;
+        marketVardiyalarGuncel = [0, 1, 2].map((gun, izinli) => {
+            const calisanlar = marketPersoneller.filter((_, i) => i !== izinli);
+            return {
+                tarih:gunEkle(baslangic, gun), tip:'izin_gunu',
+                gecePersonel:calisanlar[0], gunduzPersonel:calisanlar[1],
+                izinli:marketPersoneller[izinli]
+            };
+        });
+        window.marketTaslak = marketVardiyalarGuncel.slice();
+    `, context);
+    const sonuc = vm.runInContext(
+        'ortakMarketYenidenPlanla(window.marketTaslak, marketSonBaslangic, {}, () => ({vardiyalar:[]}))',
+        context
+    );
+    assert.match(sonuc.hata, /3 farklı Joker gerekiyor.*yalnızca 1 Joker var/);
+    assert.equal(vm.runInContext('marketVardiyalarGuncel.length', context), 3);
+    assert.equal(vm.runInContext('marketVardiyalarGuncel.every(v => v.tip === "izin_gunu")', context), true);
+});
+
 test('iki haftalık ortak planda herkes haftada bir izin alır ve boşta personel kalmaz', async () => {
     const context = uygulama();
     const alerts = [];
@@ -1136,7 +1166,7 @@ test('uygun ödünç personel yoksa ortak çizelge değiştirilmeden açıklayı
     const sonuc = vm.runInContext(`
         ortakMarketOduncleriniUygula({'2026-12-08':'E0'}, false, {})
     `, context);
-    assert.match(sonuc.hata, /uygun ödünç personel bulunamadı/);
+    assert.match(sonuc.hata, /1 farklı Joker gerekiyor.*yalnızca 0 Joker var/);
     assert.equal(vm.runInContext('marketVardiyalarGuncel[1].tip', context), 'izin_gunu');
     assert.equal(vm.runInContext('marketVardiyalarGuncel[1].gecePersonel.isim', context), 'M1');
 });

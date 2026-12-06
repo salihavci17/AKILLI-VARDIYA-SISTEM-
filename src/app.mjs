@@ -74,6 +74,9 @@ function persist() {
 }
 
 function renderStaff() {
+    const skillSelect = (person, field, choices, label) => `<select data-field="${field}" aria-label="${escapeHtml(person.name)} ${label}">${choices.map(([value, name]) =>
+        `<option value="${value}" ${person[field] === value ? 'selected' : ''}>${name}</option>`).join('')}</select>`;
+    const marketSkills = [['both', 'Gece ve gündüz'], ['night', 'Sadece gece'], ['day', 'Sadece gündüz']];
     $('#petrolCount').textContent = state.petrolStaff.length;
     $('#marketCount').textContent = state.marketStaff.length;
     $('#petrolStaffList').innerHTML = state.petrolStaff.length
@@ -84,7 +87,9 @@ function renderStaff() {
                     <select data-field="active" aria-label="${escapeHtml(person.name)} çalışma durumu">
                         <option value="true" ${person.active ? 'selected' : ''}>Aktif</option><option value="false" ${!person.active ? 'selected' : ''}>Pasif</option>
                     </select>
+                    ${skillSelect(person, 'skill', [['all', 'Tüm vardiyalar'], ['day-evening', 'Sabah ve akşam'], ['morning', 'Sadece sabah'], ['evening', 'Sadece akşam'], ['night', 'Sadece gece']], 'vardiya yetkinliği')}
                     <label class="compact-check" title="Joker"><input data-field="joker" type="checkbox" ${person.joker ? 'checked' : ''}> Joker</label>
+                    ${person.joker ? skillSelect(person, 'marketSkill', marketSkills, 'market yetkinliği') : ''}
                     <button data-action="remove" type="button">Sil</button>
                 </div>
             </div>`).join('')
@@ -97,10 +102,14 @@ function renderStaff() {
                     <select data-field="active" aria-label="${escapeHtml(person.name)} çalışma durumu">
                         <option value="true" ${person.active ? 'selected' : ''}>Aktif</option><option value="false" ${!person.active ? 'selected' : ''}>Pasif</option>
                     </select>
+                    ${skillSelect(person, 'skill', marketSkills, 'vardiya yetkinliği')}
                     ${person.temporary ? '' : `<select data-field="leavePreference" aria-label="${escapeHtml(person.name)} izin tercihi">
                         <option value="" ${person.leavePreference == null ? 'selected' : ''}>Otomatik</option>
                         ${DAYS.map((day, index) => `<option value="${index}" ${person.leavePreference === index ? 'selected' : ''}>${day}</option>`).join('')}
                     </select>`}
+                    ${person.temporary ? `<label>Başlangıç <input type="date" data-field="from" value="${escapeHtml(person.from || '')}"></label>
+                        <label>Bitiş <input type="date" data-field="to" value="${escapeHtml(person.to || '')}"></label>` :
+                        `<label class="compact-check"><input data-field="leaveReturnDayShift" type="checkbox" ${person.leaveReturnDayShift ? 'checked' : ''}> İzin dönüşü gündüz</label>`}
                     <button data-action="remove" type="button">Sil</button>
                 </div>
             </div>`).join('')
@@ -176,7 +185,13 @@ function renderScheduleDay(day, service) {
         : [['night', '00–08'], ['early', '07–15'], ['morning', '08–16'], ['late', '15–23'], ['evening', '16–00']];
     const date = day.date ?? day.tarih;
     const leave = day.leave ?? day.haftalikIzinliler ?? day.izinliler ?? [];
-    return `<tr><td>${escapeHtml(formatDate(date))}${leave.length
+    const leavePeople = service === 'market' ? state.marketStaff.filter((p) => !p.temporary) : state.petrolStaff;
+    const leaveEditor = editing ? `<label>Haftalık izin (çoklu seçim: Ctrl/Cmd)
+        <select class="editing-leave" data-service="${service}" data-date="${date}" multiple aria-label="${escapeHtml(date)} haftalık izin">
+        ${leavePeople.filter((person) => !state.annualLeaves.some((entry) => entry.staffId === person.id && entry.start <= date && date <= entry.end))
+            .map((person) => `<option value="${escapeHtml(person.id)}" ${leave.includes(person.id) ? 'selected' : ''}>${escapeHtml(person.name)}</option>`).join('')}
+        </select></label>` : '';
+    return `<tr><td>${escapeHtml(formatDate(date))}${leaveEditor}${leave.length
         ? `<div class="shift-cell">${leave.map((id) => {
             const staffId = typeof id === 'string' ? id : id.id ?? id.staffId ?? id.isim;
             const annual = state.annualLeaves.some((entry) => entry.staffId === staffId
@@ -204,6 +219,7 @@ function renderSchedule() {
     if (!currentSchedule) {
         toolbar.hidden = true;
         output.innerHTML = '';
+        $('#scheduleStats').hidden = true;
         return;
     }
     toolbar.hidden = false;
@@ -221,6 +237,29 @@ function renderSchedule() {
         </div>`);
     }
     output.innerHTML = chunks.join('');
+    const counts = new Map([...state.petrolStaff, ...state.marketStaff].map((person) => [
+        person.id, { shifts: 0, hours: 0, night: 0, weekend: 0 }
+    ]));
+    for (const days of [currentSchedule.market, currentSchedule.petrol]) {
+        for (const day of days) {
+            const weekend = [0, 6].includes(new Date(`${day.date}T00:00:00Z`).getUTCDay());
+            for (const [shift, ids] of Object.entries(day.shifts || {})) {
+                for (const id of ids) {
+                    const key = typeof id === 'string' ? id : id.id;
+                    const count = counts.get(key);
+                    if (!count) continue;
+                    count.shifts++;
+                    count.hours += 8;
+                    if (shift === 'night') count.night++;
+                    if (weekend) count.weekend++;
+                }
+            }
+        }
+    }
+    $('#scheduleStats').innerHTML = `<h3>📊 Dönem istatistikleri</h3><div class="stats-list">${[...counts]
+        .sort((a, b) => staffForId(a[0]).name.localeCompare(staffForId(b[0]).name, 'tr'))
+        .map(([id, count]) => `<span>${escapeHtml(staffForId(id).name)}: ${count.shifts} vardiya · ${count.hours} saat · ${count.night} gece · ${count.weekend} hafta sonu</span>`).join('')}</div>`;
+    $('#scheduleStats').hidden = false;
 }
 
 function refreshSavedSchedules() {
@@ -233,12 +272,7 @@ function refreshSavedSchedules() {
 }
 
 function tabTo(name) {
-    document.querySelectorAll('.tab').forEach((tab) => tab.classList.toggle('is-active', tab.dataset.tab === name));
-    document.querySelectorAll('.panel').forEach((panel) => {
-        const active = panel.id === `${name}Panel`;
-        panel.classList.toggle('is-active', active);
-        panel.hidden = !active;
-    });
+    document.getElementById(`${name}Panel`)?.scrollIntoView({ behavior: 'smooth' });
 }
 
 function addPetrolStaff(form) {
@@ -293,6 +327,17 @@ function onStaffListChange(event) {
     if (field === 'active') person.active = event.target.value === 'true';
     else if (field === 'joker') person.joker = event.target.checked;
     else if (field === 'leavePreference') person.leavePreference = event.target.value === '' ? null : Number(event.target.value);
+    else if (field === 'leaveReturnDayShift') person.leaveReturnDayShift = event.target.checked;
+    else if (field === 'skill' || field === 'marketSkill') person[field] = event.target.value;
+    else if (field === 'from' || field === 'to') {
+        const value = event.target.value;
+        if (!value || (field === 'from' && value > person.to) || (field === 'to' && value < person.from)) {
+            showToast('Geçerli bir geçici çalışma tarih aralığı girin.', 'error');
+            renderStaff();
+            return;
+        }
+        person[field] = value;
+    }
     renderStaff();
     void persist();
 }
@@ -358,7 +403,7 @@ function runGeneration() {
     activeWorker = worker;
     worker.onmessage = async ({ data }) => {
         if (data.type === 'progress') {
-            $('#progressLabel').textContent = data.message;
+            $('#progressLabel').textContent = data.message || `Geçerli plan aranıyor… ${data.nodes || 0} adım`;
             if (Number.isFinite(data.percent)) $('#generationProgress').value = data.percent;
             return;
         }
@@ -385,14 +430,11 @@ function runGeneration() {
             return;
         }
         const record = toStoredSchedule(data.schedule, useHistory);
-        const previous = state.schedules.findIndex((entry) => entry.id === record.id);
-        if (previous >= 0) state.schedules.splice(previous, 1, record);
-        else state.schedules.push(record);
         currentSchedule = record;
         editing = true;
-        originalSchedule = structuredClone(record);
+        originalSchedule = state.schedules.find((entry) => entry.id === record.id)
+            ? structuredClone(state.schedules.find((entry) => entry.id === record.id)) : null;
         renderSchedule();
-        refreshSavedSchedules();
         showMessage('Geçerli ortak plan bulundu. Kontrol edip “Onayla ve kaydet” ile kayıt altına alın.', 'success');
         tabTo('schedule');
     };
@@ -430,8 +472,7 @@ function saveCurrentSchedule() {
 }
 
 function cancelEdits() {
-    if (!originalSchedule) return;
-    currentSchedule = structuredClone(originalSchedule);
+    currentSchedule = originalSchedule ? structuredClone(originalSchedule) : null;
     editing = false;
     renderSchedule();
 }
@@ -446,6 +487,17 @@ function openSavedSchedule() {
 }
 
 function onScheduleAssignmentChange(event) {
+    const leaveSelect = event.target.closest('.editing-leave');
+    if (leaveSelect && currentSchedule) {
+        const days = leaveSelect.dataset.service === 'market' ? currentSchedule.market : currentSchedule.petrol;
+        const day = days.find((entry) => entry.date === leaveSelect.dataset.date);
+        if (!day) return;
+        const annual = day.leave.filter((id) => state.annualLeaves.some((entry) =>
+            entry.staffId === id && entry.start <= day.date && day.date <= entry.end));
+        day.leave = [...annual, ...Array.from(leaveSelect.selectedOptions, (option) => option.value)];
+        renderSchedule();
+        return;
+    }
     const select = event.target.closest('.editing-select');
     if (!select || !currentSchedule) return;
     const dayCollection = select.dataset.service === 'market' ? currentSchedule.market : currentSchedule.petrol;
@@ -457,15 +509,6 @@ function onScheduleAssignmentChange(event) {
     if (select.value) updated[index] = select.value;
     else updated.splice(index, 1);
     day.shifts[select.dataset.shift] = updated;
-    const input = buildSchedulerInput(state, currentSchedule.startDate, currentSchedule.weeks,
-        currentSchedule.useHistory !== false);
-    const validation = validateJointSchedule(input, toEngineSchedule(currentSchedule));
-    if (!validation.valid) {
-        day.shifts[select.dataset.shift] = previous;
-        renderSchedule();
-        showToast(validation.diagnostics[0]?.message || 'Bu atama kurallara uymuyor.', 'error');
-        return;
-    }
     renderSchedule();
 }
 
@@ -491,8 +534,26 @@ function downloadBlob(blob, filename) {
     URL.revokeObjectURL(anchor.href);
 }
 
-function downloadShareImage() {
+function whatsappScheduleText() {
+    const petrolShifts = [
+        ['night', '00-08'], ['early', '07-15'], ['morning', '08-16'], ['late', '15-23'], ['evening', '16-00']
+    ];
+    const marketShifts = [['night', '00-08'], ['day', '08-16'], ['evening', '16-00']];
+    const format = (day, shifts) => shifts.map(([key, label]) => {
+        const names = (day.shifts?.[key] || []).map((id) => staffForId(typeof id === 'string' ? id : id.id).name);
+        return `${label}: ${names.join(', ') || '-'}`;
+    }).join(' | ');
+    const lines = [`Vardiya çizelgesi · ${currentSchedule.startDate}`];
+    currentSchedule.market.forEach((day, index) => {
+        lines.push(`${day.date}\nMarket: ${format(day, marketShifts)}\nBenzinlik: ${format(currentSchedule.petrol[index], petrolShifts)}`);
+    });
+    return lines.join('\n\n');
+}
+
+function downloadShareImage({ shareToWhatsApp = false } = {}) {
     if (!currentSchedule) return;
+    const hasNativeShare = typeof navigator.share === 'function' && typeof navigator.canShare === 'function';
+    const whatsappWindow = shareToWhatsApp && !hasNativeShare ? window.open('about:blank', '_blank') : null;
     const canvas = document.createElement('canvas');
     const width = 1400, rowHeight = 50;
     const days = currentSchedule.market.length;
@@ -500,6 +561,7 @@ function downloadShareImage() {
     canvas.height = 140 + days * rowHeight * 2;
     const context = canvas.getContext('2d');
     if (!context) {
+        whatsappWindow?.close();
         showToast('Paylaşım görseli oluşturulamadı. Yazdır seçeneğini kullanın.', 'error');
         return;
     }
@@ -536,10 +598,43 @@ function downloadShareImage() {
         { key: 'night', label: '00-08' }, { key: 'early', label: '07-15' }, { key: 'morning', label: '08-16' },
         { key: 'late', label: '15-23' }, { key: 'evening', label: '16-00' }
     ], currentSchedule.petrol, y);
-    canvas.toBlob((blob) => {
-        if (blob) downloadBlob(blob, `vardiya-${currentSchedule.startDate}.png`);
-        else showToast('Görsel hazırlanamadı; yazdır seçeneğini kullanın.', 'error');
+    canvas.toBlob(async (blob) => {
+        if (!blob) {
+            whatsappWindow?.close();
+            showToast('Görsel hazırlanamadı; yazdır seçeneğini kullanın.', 'error');
+            return;
+        }
+        const filename = `vardiya-${currentSchedule.startDate}.png`;
+        if (!shareToWhatsApp) {
+            downloadBlob(blob, filename);
+            return;
+        }
+        const file = typeof File === 'function' ? new File([blob], filename, { type: 'image/png' }) : null;
+        if (file && navigator.share && navigator.canShare?.({ files: [file] })) {
+            try {
+                await navigator.share({ files: [file], title: 'Vardiya çizelgesi' });
+            } catch (error) {
+                if (error.name !== 'AbortError') {
+                    console.error('WhatsApp paylaşımı başarısız oldu.', error);
+                    downloadBlob(blob, filename);
+                    showToast('Paylaşım başlatılamadı. Görseli indirip WhatsApp üzerinden gönderebilirsiniz.', 'error');
+                }
+            }
+            return;
+        }
+        downloadBlob(blob, filename);
+        const shareWindow = whatsappWindow || window.open(`https://wa.me/?text=${encodeURIComponent(whatsappScheduleText())}`, '_blank');
+        if (shareWindow) {
+            if (whatsappWindow) shareWindow.location.href = `https://wa.me/?text=${encodeURIComponent(whatsappScheduleText())}`;
+            showToast('WhatsApp açıldı, çizelge görseli indirildi. Görseli mesaja ekleyin.', 'warning');
+        } else {
+            showToast('WhatsApp açılamadı; çizelge görseli indirildi. Görseli WhatsApp üzerinden gönderin.', 'warning');
+        }
     }, 'image/png');
+}
+
+function shareViaWhatsApp() {
+    downloadShareImage({ shareToWhatsApp: true });
 }
 
 function addEventListeners() {
@@ -575,7 +670,8 @@ function addEventListeners() {
         activeWorker?.terminate();
         activeWorker = null;
         $('#progressWrap').hidden = true;
-        $('#generateButton').disabled = false;
+        refreshGenerateButton();
+        showMessage('Planlama iptal edildi; kayıtlı çizelgeler değiştirilmedi.', 'warning');
     });
     $('#editSchedule').addEventListener('click', () => { editing = true; renderSchedule(); });
     $('#saveSchedule').addEventListener('click', saveCurrentSchedule);
@@ -584,6 +680,7 @@ function addEventListeners() {
     $('#openSchedule').addEventListener('click', openSavedSchedule);
     $('#downloadCsv').addEventListener('click', downloadCsv);
     $('#downloadImage').addEventListener('click', downloadShareImage);
+    $('#shareWhatsApp').addEventListener('click', shareViaWhatsApp);
     $('#printSchedule').addEventListener('click', () => window.print());
     $('#themeToggle').addEventListener('click', () => {
         const dark = document.documentElement.dataset.theme !== 'dark';

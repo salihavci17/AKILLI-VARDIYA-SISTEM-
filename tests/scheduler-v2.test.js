@@ -126,6 +126,51 @@ test('soft preferences never prevent a feasible plan', async () => {
   assertValidPlan(x, result.schedule);
 });
 
+test('market shortage is actionable in Turkish and never returns a partial schedule', async () => {
+  const {generateJointSchedule} = await engine;
+  const x = input();
+  x.market.temporary = [];
+  x.petrol.staff.slice(4, 6).forEach(p => { p.joker = true; });
+  const result = await generateJointSchedule(x);
+  assert.equal(result.ok, false);
+  assert.equal(result.schedule, undefined);
+  assert.equal(result.diagnostics[0].constraint, 'market_loan_capacity');
+  assert.equal(result.diagnostics[0].needed, 3);
+  assert.equal(result.diagnostics[0].available, 2);
+  assert.match(result.diagnostics[0].message, /3 yedek vardiya.*en fazla 2.*1 vardiya eksik/);
+  assert.match(result.diagnostics[0].suggestions[0], /Personel bölümünde.*1 uygun Joker.*geçici market/);
+});
+
+test('temporary availability and one-use Jokers can jointly meet preflight demand', async () => {
+  const {generateJointSchedule, validateJointSchedule} = await engine;
+  const x = input();
+  x.market.permanent.forEach((p, i) => { p.weeklyRest = i + 1; });
+  x.market.temporary = [{id: 'T', availableDates: ['2026-11-16', '2026-11-17']}];
+  x.petrol.staff[4].joker = true;
+  const result = await generateJointSchedule(x);
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  assert.equal(validateJointSchedule(x, result.schedule).valid, true);
+  assertValidPlan(x, result.schedule);
+});
+
+test('night-only market staff may work day only immediately after leave when enabled', async () => {
+  const {generateJointSchedule, validateJointSchedule} = await engine;
+  const x = input();
+  x.market.permanent[0].skills = ['night'];
+  x.market.permanent[0].leaveReturnDayShift = true;
+  x.market.permanent[0].weeklyRest = 1;
+  const result = await generateJointSchedule(x);
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  const changed = structuredClone(result.schedule);
+  const after = changed.market[1];
+  const from = Object.keys(after.shifts).find(key => after.shifts[key][0] === 'M00');
+  const to = from === 'day' ? 'evening' : 'day';
+  [after.shifts[from], after.shifts[to]] = [after.shifts[to], after.shifts[from]];
+  assert.ok(!validateJointSchedule(x, changed).diagnostics.some(d => d.constraint === 'skills' && d.date === after.date && d.message.includes('M00')));
+  x.market.permanent[0].leaveReturnDayShift = false;
+  assert.ok(validateJointSchedule(x, changed).diagnostics.some(d => d.constraint === 'skills' && d.date === after.date && d.message.includes('M00')));
+});
+
 test('diagnoses hard coverage failure instead of publishing incomplete shifts', async () => {
   const {generateJointSchedule} = await engine;
   const x = input();

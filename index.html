@@ -10,8 +10,8 @@
 <body>
     <header class="topbar">
         <a class="brand" href="#" aria-label="GüzelEl Vardiya ana sayfa">
-            <span class="brand-mark" aria-hidden="true">G</span>
-            <span><strong>GüzelEl</strong><small>Vardiya planlama</small></span>
+            <span class="brand-mark" aria-hidden="true">⛽</span>
+            <span><strong>GÜZELEL PETROL A.Ş. <span class="brand-badge">VARDİYA SİSTEMİ</span></strong><small>Benzinlik + Market | Akıllı dağılım | Hafızalı | Düzenlenebilir</small></span>
         </a>
         <div class="topbar-actions">
             <span id="saveStatus" class="save-status" role="status">Kayıtlar yükleniyor…</span>
@@ -23,8 +23,8 @@
         <section class="page-heading">
             <div>
                 <p class="eyebrow">BENZİNLİK + MARKET</p>
-                <h1>Vardiya planı</h1>
-                <p class="muted">Kuralları kontrol eden, dengeli ve düzenlenebilir ortak çizelge.</p>
+                <h1>Ortak vardiya planı</h1>
+                <p class="muted">Personel, izin ve kuralları aşağıdan düzenleyin; iki çizelgeyi birlikte oluşturun.</p>
             </div>
             <button id="generateButton" class="button button-primary" type="button" disabled>
                 <span aria-hidden="true">✦</span> Ortak plan oluştur
@@ -49,6 +49,10 @@
                         <select id="weekCount">
                             <option value="1">1 hafta</option><option value="2" selected>2 hafta</option>
                             <option value="3">3 hafta</option><option value="4">4 hafta</option>
+                            <option value="5">5 hafta</option><option value="6">6 hafta</option>
+                            <option value="7">7 hafta</option><option value="8">8 hafta</option>
+                            <option value="9">9 hafta</option><option value="10">10 hafta</option>
+                            <option value="11">11 hafta</option><option value="12">12 hafta</option>
                         </select>
                     </label>
                     <label class="field"><span>Önceki dönem geçişleri</span>
@@ -64,6 +68,7 @@
                     <progress id="generationProgress" max="100" value="0"></progress>
                 </div>
                 <div id="scheduleMessage" class="message" role="status" aria-live="polite" hidden></div>
+                <p class="form-hint">Düzenleme sırasında vardiya ve haftalık izinleri birlikte değiştirebilirsiniz. Onaylamadan önce tüm kurallar kontrol edilir.</p>
             </div>
 
             <div class="toolbar card" id="scheduleToolbar" hidden>
@@ -74,14 +79,16 @@
                     <button id="cancelEdits" class="button button-quiet" type="button" hidden>Vazgeç</button>
                     <button id="downloadCsv" class="button button-secondary" type="button">CSV indir</button>
                     <button id="downloadImage" class="button button-secondary" type="button">Paylaşım görseli</button>
+                    <button id="shareWhatsApp" class="button button-secondary" type="button">WhatsApp'a gönder</button>
                     <button id="printSchedule" class="button button-secondary" type="button">Yazdır</button>
                 </div>
             </div>
 
             <div id="scheduleOutput" class="schedule-output"></div>
+            <div id="scheduleStats" class="card schedule-stats" hidden></div>
         </section>
 
-        <section id="staffPanel" class="panel" aria-labelledby="staffTitle" hidden>
+        <section id="staffPanel" class="panel" aria-labelledby="staffTitle">
             <div class="section-title"><div><p class="eyebrow">KADRO YÖNETİMİ</p><h2 id="staffTitle">Personel</h2></div></div>
             <div class="staff-columns">
                 <article class="card">
@@ -103,7 +110,8 @@
                 </article>
 
                 <article class="card">
-                    <div class="card-heading"><div><p class="eyebrow">MARKET EKİBİ</p><h3>Market personeli</h3></div><span id="marketCount" class="count">0</span></div>
+                    <div class="card-heading"><div><p class="eyebrow">MARKET EKİBİ</p><h3>🏪 Market personeli</h3></div><span id="marketCount" class="count">0</span></div>
+                    <p class="market-uyari">Üç kalıcı market personelinin izinlerinde geçici destek veya benzinlikten Joker gerekir. Her Joker bir dönemde yalnız bir gün ödünç verilir. Geçici personelin çalışabileceği tarihleri ve kalıcı personelin izin tercihini belirtin.</p>
                     <form id="marketStaffForm" class="form-stack">
                         <label class="field"><span>Ad soyad</span><input name="name" required maxlength="80"></label>
                         <div class="form-grid">
@@ -126,7 +134,7 @@
             </div>
         </section>
 
-        <section id="rulesPanel" class="panel" aria-labelledby="rulesTitle" hidden>
+        <section id="rulesPanel" class="panel" aria-labelledby="rulesTitle">
             <div class="section-title"><div><p class="eyebrow">UYGUNLUK VE İZİN</p><h2 id="rulesTitle">Kurallar ve izinler</h2></div></div>
             <div class="rules-columns">
                 <article class="card">

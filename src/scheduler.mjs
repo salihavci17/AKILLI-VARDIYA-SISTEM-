@@ -1,7 +1,7 @@
 /**
  * Joint scheduler, independent of the UI and storage.
  *
- * Input: {startDate: "YYYY-MM-DD", days: 1..62,
+ * Input: {startDate: "YYYY-MM-DD", days: 1..84,
  *   market: {permanent: Person[3], temporary?: Person[]},
  *   petrol: {staff: Person[]},
  *   previousShifts?: [{id, date, shift}], rules?: Rule[],
@@ -91,7 +91,7 @@ export function validateScheduleInput(input) {
   const add = message => errors.push(failure('input', null, null, null, ['Correct the input and retry.'], message));
   if (!input || typeof input !== 'object') { add('Input must be an object.'); return errors; }
   if (!validDate(input.startDate)) add('startDate must be a valid YYYY-MM-DD date.');
-  if (!Number.isInteger(input.days) || input.days < 1 || input.days > 62) add('days must be an integer from 1 to 62.');
+  if (!Number.isInteger(input.days) || input.days < 1 || input.days > 84) add('days must be an integer from 1 to 84.');
   const permanent = input.market?.permanent, temporary = input.market?.temporary ?? [], petrol = input.petrol?.staff;
   if (!Array.isArray(permanent) || permanent.length !== 3) add('Exactly three permanent market staff are required.');
   if (!Array.isArray(temporary)) add('market.temporary must be an array.');
@@ -120,10 +120,11 @@ export function validateScheduleInput(input) {
       }
       if (p.preference !== undefined && !['active', 'passive'].includes(p.preference)) add(`${p.id}: invalid preference.`);
       if (p.joker !== undefined && typeof p.joker !== 'boolean') add(`${p.id}: joker must be boolean.`);
+      if (p.leaveReturnDayShift !== undefined && typeof p.leaveReturnDayShift !== 'boolean') add(`${p.id}: leaveReturnDayShift must be boolean.`);
     }
   }
   if (ids.size > 100) add('At most 100 staff can be searched in one request.');
-  if (validDate(input.startDate) && Number.isInteger(input.days) && input.days >= 1 && input.days <= 62 &&
+  if (validDate(input.startDate) && Number.isInteger(input.days) && input.days >= 1 && input.days <= 84 &&
       new Date(Date.parse(input.startDate + 'T00:00:00Z') + (input.days - 1) * DAY).getUTCFullYear() > 9999)
     add('The schedule must end by 9999-12-31.');
   if (input.rules !== undefined && !Array.isArray(input.rules)) add('rules must be an array.');
@@ -227,8 +228,8 @@ async function solve(input, options) {
     dates.some((date, day) => !annual(p, day) && BASE.some(shift => eligible(p, shift, true, day)))).length;
   if (marketCapacity < marketDemand) {
     return {ok: false, failure: failure('market_loan_capacity', dates[0], marketDemand, marketCapacity,
-      ['Add temporary market coverage or enough distinct eligible Jokers for the full period.'],
-      `The period needs ${marketDemand} market substitute shifts, but available temporary staff and Jokers can cover at most ${marketCapacity}.`), stats};
+      [`Personel bölümünde en az ${marketDemand - marketCapacity} uygun Joker ekleyin veya yeterli günlerde çalışabilecek geçici market personeli tanımlayın. Her Joker dönem boyunca yalnız bir gün ödünç verilebilir.`],
+      `Bu dönem market için ${marketDemand} yedek vardiya gerekiyor; uygun geçici personel ve Jokerler en fazla ${marketCapacity} vardiya karşılayabilir. En az ${marketDemand - marketCapacity} vardiya eksik.`), stats};
   }
   const compatible = (p, day, shift) => {
     const prev = previous.get(p.id);
@@ -340,7 +341,8 @@ async function solve(input, options) {
         for (let future = d + 1; future < end; future++) {
           const present = permanent.filter(p => leave.get(p.id) !== future && !annual(p, future));
           const missing = 3 - present.length;
-          const forced = BASE.filter(shift => !present.some(p => eligible(p, shift, true, future)));
+          const forced = BASE.filter(shift => !present.some(p => eligible(p, shift, true, future) ||
+            (p.leaveReturnDayShift && shift !== 'night')));
           if (forced.length > missing) {
             record(future, 'market_future_coverage', forced.length, missing,
               ['Adjust permanent staff skills or leave days.'], 'Too many market shifts lack an eligible permanent worker.');
@@ -385,7 +387,10 @@ async function solve(input, options) {
         let selected, domain;
         for (const shift of marketSlots) {
           const possible = pool.filter(p => !used.has(p.id) && !annual(p, d) && leave.get(p.id) !== d &&
-            work.get(p.id) < 6 && (!p.joker || !borrowed.has(p.id)) && eligible(p, shift, true, d) && compatible(p, d, shift));
+            work.get(p.id) < 6 && (!p.joker || !borrowed.has(p.id)) &&
+            (eligible(p, shift, true, d) || (p.leaveReturnDayShift && shift !== 'night' && d > 0 &&
+              (days[d - 1].market.weeklyRest.includes(p.id) || days[d - 1].market.annualLeave.includes(p.id)) &&
+              ruleAllows(rules, p.id, dates[d], shift, petrolIds))) && compatible(p, d, shift));
           if (!domain || possible.length < domain.length) { selected = shift; domain = possible; }
         }
         if (domain.length === 0) {
@@ -669,7 +674,9 @@ export function validateJointSchedule(input, schedule) {
           add('rule', date, `${id} violates an assignment rule on ${slot}.`, fix);
         const skillShift = baseShift(shift);
         const skills = isMarket && person.joker ? person.marketSkills : person.skills;
-        if (skills && !skills.includes(skillShift)) add('skills', date, `${id} lacks the skill for ${slot}.`, fix);
+        const returnDay = isMarket && marketIds.has(id) && person.leaveReturnDayShift && skillShift !== 'night' &&
+          d > 0 && schedule.market[d - 1].leave.includes(id);
+        if (skills && !skills.includes(skillShift) && !returnDay) add('skills', date, `${id} lacks the skill for ${slot}.`, fix);
         if (!isMarket && person.gender === 'F') women++;
         if (!isMarket && (slot === 'early' || slot === 'late') && person.gender !== 'F')
           add('interval_gender', date, 'Only eligible women may work interval shifts.', fix);

@@ -13,7 +13,7 @@ test('scheduler adapter maps staff, leave, fixed rests, skills and prior joint a
         ],
         marketStaff: [
             { id: 'market-a', name: 'A', skill: 'both', leavePreference: 1 },
-            { id: 'market-b', name: 'B', skill: 'night', leavePreference: null },
+            { id: 'market-b', name: 'B', skill: 'night', leavePreference: null, leaveReturnDayShift: true },
             { id: 'market-c', name: 'C', skill: 'day', leavePreference: null },
             { id: 'temp', name: 'TEMP', skill: 'both', temporary: true, from: '2026-12-10', to: '2026-12-12' }
         ],
@@ -34,6 +34,7 @@ test('scheduler adapter maps staff, leave, fixed rests, skills and prior joint a
     assert.equal(input.days, 7);
     assert.deepEqual(input.market.permanent[0].weeklyRest, 1);
     assert.deepEqual(input.market.permanent[0].skills, ['night', 'morning', 'evening']);
+    assert.equal(input.market.permanent[1].leaveReturnDayShift, true);
     assert.deepEqual(input.market.temporary[0].annualLeave.slice(0, 3), ['2026-12-13', '2026-12-14', '2026-12-15']);
     assert.ok(input.market.temporary[0].annualLeave.includes('2026-12-13'));
     assert.equal(new Set(input.market.temporary[0].annualLeave).size, input.market.temporary[0].annualLeave.length);
@@ -49,6 +50,7 @@ test('scheduler adapter maps staff, leave, fixed rests, skills and prior joint a
         { id: 'market-c', date: '2026-12-12', shift: 'evening' }
     ]);
     assert.deepEqual(input.rules, [{ staffId: 'fuel-0', rule: 'no-night' }]);
+    assert.deepEqual(buildSchedulerInput(state, '2026-12-13', 1, false).previousShifts, []);
 });
 
 test('schedule adapter preserves week boundaries for validation and count for storage', () => {

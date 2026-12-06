@@ -172,6 +172,56 @@ progress { width: 100%; height: 8px; accent-color: var(--green); }
 :root[data-theme="dark"] .button-quiet,
 :root[data-theme="dark"] .icon-button { border-color: var(--line); background: var(--surface); color: var(--ink); }
 
+/* The original card-based layout, with all V2 controls on one page. */
+:root {
+    --ink: #1f3a4b;
+    --muted: #64748b;
+    --green: #2c7a4d;
+    --green-strong: #1e466e;
+    --green-soft: #e8f4ec;
+    --line: #e2e8f0;
+    --canvas: #eef2f7;
+    --shadow: 0 6px 14px rgba(0, 0, 0, .05);
+}
+.topbar { max-width: 1400px; margin: 24px auto 0; padding: 24px; border: 0; border-radius: 20px; box-shadow: var(--shadow); }
+.brand-mark { width: auto; height: auto; background: none; font-size: 30px; }
+.brand strong { color: var(--green-strong); font-size: 26px; }
+.brand small { margin-top: 8px; padding-left: 14px; border-left: 3px solid var(--green); font-size: 14px; }
+.brand-badge { padding: 4px 14px; border-radius: 40px; background: #2c7a4d; color: white; font-size: 13px; vertical-align: middle; }
+.app-shell { display: flex; flex-direction: column; width: min(1400px, calc(100% - 48px)); margin: 24px auto; }
+.page-heading { order: 0; margin-bottom: 24px; padding: 24px; border-radius: 20px; background: var(--surface); box-shadow: var(--shadow); }
+.tabs { order: 1; margin-bottom: 12px; }
+#staffPanel { order: 2; }
+#rulesPanel { order: 3; }
+#schedulePanel { order: 4; }
+.panel, .panel.is-active { display: block; padding-top: 0; }
+.card { margin-bottom: 24px; padding: 24px; border: 0; border-radius: 20px; }
+.staff-columns, .rules-columns { display: flex; flex-direction: column; gap: 24px; margin-bottom: 24px; }
+.staff-columns .card:nth-child(2) { order: -1; }
+.section-title h2, .card h2, .card h3 { padding-left: 14px; border-left: 4px solid var(--green); color: var(--green-strong); }
+.form-stack { flex-flow: row wrap; align-items: flex-end; }
+.form-stack > .field, .form-stack > .form-grid { flex: 1 1 170px; }
+.button { border-radius: 40px; }
+.button-primary { background: #2c7a4d; }
+.button-secondary { border-color: transparent; background: #e67e22; color: white; }
+.button-secondary:hover { background: #d35400; }
+.staff-list { flex-flow: row wrap; }
+.staff-row { flex: 1 1 420px; flex-wrap: wrap; background: #d4e6f1; border-radius: 14px; }
+.staff-actions { flex-wrap: wrap; }
+.staff-actions input[type="date"] { max-width: 145px; }
+.market-uyari { padding: 16px; border-left: 4px solid #e67e22; border-radius: 12px; background: #fff8e7; color: #66503a; font-size: 13px; }
+.form-hint { color: var(--muted); font-size: 12px; margin: 14px 0 0; }
+.schedule-table th { background: #1e466e; color: white; }
+.schedule-table td:nth-child(2) { background: #e6f7ff; }
+.schedule-table td:nth-child(3) { background: #fff8e7; }
+.schedule-table td:nth-child(4), .schedule-table td:nth-child(6) { background: #feeef4; }
+.editing-leave { width: 100%; min-height: 48px; margin-top: 4px; font-size: 11px; }
+.schedule-stats { margin-top: 24px; }
+.stats-list { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.stats-list span { padding: 5px 10px; border-radius: 20px; background: var(--green-soft); color: var(--ink); font-size: 12px; }
+:root[data-theme="dark"] .market-uyari { background: #41371d; color: #f3dfb2; }
+:root[data-theme="dark"] .brand strong { color: var(--green-strong); }
+
 @media (max-width: 760px) {
     .topbar { min-height: 62px; padding: 9px 16px; }
     .app-shell { width: min(100% - 24px, 650px); margin-top: 25px; }
@@ -193,7 +243,7 @@ progress { width: 100%; height: 8px; accent-color: var(--green); }
 @media print {
     body { background: white; }
     .topbar, .page-heading, .tabs, .plan-controls, .toolbar .button-row, .footer,
-    #staffPanel, #rulesPanel { display: none !important; }
+    #staffPanel, #rulesPanel, .schedule-stats { display: none !important; }
     .app-shell { width: 100%; margin: 0; }
     .panel { display: block !important; padding: 0; }
     .table-wrap { overflow: visible; border: 0; }
@@ -208,4 +258,5 @@ progress { width: 100%; height: 8px; accent-color: var(--green); }
     .schedule-table th:first-child, .schedule-table td:first-child { width: 16%; }
     .person-chip { display: inline-block; max-width: 100%; overflow-wrap: anywhere; font-size: 10pt !important; }
     .borrowed-label, .is-annual-leave, .editing-select { display: none !important; }
+    .editing-leave { display: none !important; }
 }

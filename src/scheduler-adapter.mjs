@@ -78,15 +78,17 @@ function previousShifts(state, startDate, includeHistory, people) {
                 entry.vardiya ?? entry.shift, 0);
         }
     }
-    for (const schedule of [...state.schedules].sort((a, b) => a.savedAt - b.savedAt)) {
-        for (const day of schedule.market) {
-            for (const [shift, ids] of Object.entries(day.shifts ?? {})) {
-                for (const id of ids) add(id, day.date, shift === 'day' ? 'morning' : shift, 1);
+    if (includeHistory) {
+        for (const schedule of [...state.schedules].sort((a, b) => a.savedAt - b.savedAt)) {
+            for (const day of schedule.market) {
+                for (const [shift, ids] of Object.entries(day.shifts ?? {})) {
+                    for (const id of ids) add(id, day.date, shift === 'day' ? 'morning' : shift, 1);
+                }
             }
-        }
-        for (const day of schedule.petrol) {
-            for (const [shift, ids] of Object.entries(day.shifts ?? {})) {
-                for (const id of ids) add(id, day.date, shift, 1);
+            for (const day of schedule.petrol) {
+                for (const [shift, ids] of Object.entries(day.shifts ?? {})) {
+                    for (const id of ids) add(id, day.date, shift, 1);
+                }
             }
         }
     }
@@ -113,6 +115,7 @@ export function buildSchedulerInput(state, startDate, weeks, includeHistory = tr
             gender: person.gender,
             skills: marketSkills(person.skill),
             annualLeave: [...new Set([...leave.dates, ...unavailable])].sort(),
+            ...(!isTemporary && person.leaveReturnDayShift ? { leaveReturnDayShift: true } : {}),
             ...(!isTemporary && Number.isInteger(person.leavePreference)
                 ? { weeklyRest: person.leavePreference } : {})
         };

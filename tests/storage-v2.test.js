@@ -66,6 +66,25 @@ test('local edits win over same-id cloud records while remote-only staff are pre
     assert.equal(state.petrolStaff.find((p) => p.id === 'ali').name, 'ALİ');
 });
 
+test('Joker usage settings load from cloud and persist with the current state', async () => {
+    const storage = memoryStorage();
+    let saved;
+    const store = createStorage({
+        storage,
+        cloudFactory: async () => ({
+            loadLegacy: async () => ({ jokerUsageLimit: 3, allowFemaleMarketSupport: false }),
+            save: async (state) => { saved = state; }
+        })
+    });
+    const loaded = await store.load();
+    assert.equal(loaded.state.jokerUsageLimit, 3);
+    assert.equal(loaded.state.allowFemaleMarketSupport, false);
+
+    await store.save({ ...loaded.state, jokerUsageLimit: 2, allowFemaleMarketSupport: true });
+    assert.equal(saved.jokerUsageLimit, 2);
+    assert.equal(saved.allowFemaleMarketSupport, true);
+});
+
 test('new-format schedules persist with numeric periods and legacy-readable assignments', async () => {
     const storage = memoryStorage();
     const store = createStorage({ storage, cloudFactory: async () => null });

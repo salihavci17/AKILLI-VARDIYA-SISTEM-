@@ -29,13 +29,32 @@ test('new schema normalizes back to legacy-compatible profile records', () => {
     const state = normalizeState({
         petrolStaff: [{ id: 'staff-1', name: 'ÖZLEM', gender: 'F', active: true,
             skill: 'day-evening', joker: true, marketSkill: 'both' }],
+        jokerUsageLimit: 3,
+        allowFemaleMarketSupport: false,
         marketStaff: [{ id: 'market-1', name: 'ONUR', gender: 'M', skill: 'both',
             leavePreference: null, temporary: false }]
     });
     const legacy = toLegacyStaff(state);
+    assert.equal(state.jokerUsageLimit, 3);
+    assert.equal(state.allowFemaleMarketSupport, false);
+    assert.equal(legacy.jokerUsageLimit, 3);
+    assert.equal(legacy.allowFemaleMarketSupport, false);
     assert.equal(legacy.personeller[0].marketGorevli, true);
     assert.equal(legacy.personeller[0].yetkinlik, 'sabah_aksam');
     assert.equal(legacy.marketPersoneller[0].yetkinlik, 'ikisi_de');
+});
+
+test('Joker settings default safely and round-trip through legacy cloud payloads', () => {
+    const defaults = normalizeState({ jokerUsageLimit: 0, allowFemaleMarketSupport: 'false' });
+    assert.equal(defaults.jokerUsageLimit, 1);
+    assert.equal(defaults.allowFemaleMarketSupport, true);
+
+    const state = fromLegacyData({ jokerUsageLimit: 4, allowFemaleMarketSupport: false });
+    assert.equal(state.jokerUsageLimit, 4);
+    assert.equal(state.allowFemaleMarketSupport, false);
+    const legacy = toLegacyStaff(state);
+    assert.equal(legacy.jokerUsageLimit, 4);
+    assert.equal(legacy.allowFemaleMarketSupport, false);
 });
 
 test('legacy assigned leave days are not mistaken for fixed leave preferences', () => {

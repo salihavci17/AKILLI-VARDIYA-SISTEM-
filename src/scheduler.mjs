@@ -5,6 +5,7 @@
  *   market: {permanent: Person[3], temporary?: Person[]},
  *   petrol: {staff: Person[]},
  *   previousShifts?: [{id, date, shift}], rules?: Rule[],
+ *   jokerUsageLimit?: 1..84, allowFemaleMarketSupport?: boolean,
  *   limits?: {maxNodes, maxMs}}.
  *
  * Person: {id: string, gender?: "M"|"F", skills?: Shift[],
@@ -133,6 +134,11 @@ export function validateScheduleInput(input) {
         (r.scope === 'staff' && !ids.has(r.staffId)))
       add('Each rule needs scope all/staff, a valid rule code, and a known staffId for staff scope.');
   }
+  if (input.jokerUsageLimit !== undefined &&
+      (!Number.isInteger(input.jokerUsageLimit) || input.jokerUsageLimit < 1 || input.jokerUsageLimit > 84))
+    add('jokerUsageLimit must be an integer from 1 to 84.');
+  if (input.allowFemaleMarketSupport !== undefined && typeof input.allowFemaleMarketSupport !== 'boolean')
+    add('allowFemaleMarketSupport must be a boolean.');
   if (input.previousShifts !== undefined && !Array.isArray(input.previousShifts)) add('previousShifts must be an array.');
   else {
     const seen = new Set();
@@ -166,7 +172,11 @@ async function solve(input, options) {
   const petrolIds = new Set(petrol.map(p => p.id));
   const all = [...permanent, ...temporary, ...petrol];
   const byId = new Map(all.map(p => [p.id, p]));
-  const previous = new Map(), borrowed = new Set(), work = new Map(all.map(p => [p.id, 0]));
+  const previous = new Map(), borrowedCounts = new Map(), work = new Map(all.map(p => [p.id, 0]));
+  const jokerUsageLimit = Math.min(input.jokerUsageLimit ?? 1, input.days);
+  const allowFemaleMarketSupport = input.allowFemaleMarketSupport !== false;
+  const marketSupport = p => p.joker === true ||
+    (allowFemaleMarketSupport && petrolIds.has(p.id) && p.gender === 'F');
   const days = dates.map(date => ({date, market: {night: null, morning: null, evening: null, weeklyRest: [], annualLeave: []},
     petrol: {night: [], morning: [], evening: [], early: [], late: [], weeklyRest: [], annualLeave: []}}));
   let stop = null, best = null, deepest = -1, currentDay = 0;
@@ -201,7 +211,7 @@ async function solve(input, options) {
     }
   };
   const annual = (p, day) => (p.annualLeave ?? []).includes(dates[day]);
-  const skilled = (p, shift, market) => (market && p.joker ? p.marketSkills : p.skills)?.includes(shift) ?? true;
+  const skilled = (p, shift, market) => (market && marketSupport(p) ? p.marketSkills : p.skills)?.includes(shift) ?? true;
   const eligible = (p, shift, market, day) => skilled(p, baseShift(shift), market) &&
     ruleAllows(rules, p.id, dates[day], shift, petrolIds) &&
     (!temporaryIds.has(p.id) || availableOn(p, dates[day]));
@@ -224,12 +234,24 @@ async function solve(input, options) {
         .filter(day => !annual(p, day) && availableOn(p, dates[day])).length);
     }
   }
-  marketCapacity += petrol.filter(p => p.joker &&
-    dates.some((date, day) => !annual(p, day) && BASE.some(shift => eligible(p, shift, true, day)))).length;
+  for (const p of petrol.filter(marketSupport)) {
+    let availableDays = 0;
+    for (let weekStart = 0; weekStart < dates.length; weekStart += 7) {
+      const end = Math.min(weekStart + 7, dates.length);
+      const eligibleDays = Array.from({length: end - weekStart}, (_, i) => weekStart + i)
+        .filter(day => !annual(p, day) && BASE.some(shift => eligible(p, shift, true, day))).length;
+      availableDays += Math.min(6, eligibleDays);
+    }
+    marketCapacity += Math.min(jokerUsageLimit, availableDays);
+  }
   if (marketCapacity < marketDemand) {
     return {ok: false, failure: failure('market_loan_capacity', dates[0], marketDemand, marketCapacity,
-      [`Personel bölümünde en az ${marketDemand - marketCapacity} uygun Joker ekleyin veya yeterli günlerde çalışabilecek geçici market personeli tanımlayın. Her Joker dönem boyunca yalnız bir gün ödünç verilebilir.`],
-      `Bu dönem market için ${marketDemand} yedek vardiya gerekiyor; uygun geçici personel ve Jokerler en fazla ${marketCapacity} vardiya karşılayabilir. En az ${marketDemand - marketCapacity} vardiya eksik.`), stats};
+      [
+        `Kişi başına dönemlik kullanım sınırını artırın (şu an ${jokerUsageLimit}).`,
+        ...(!allowFemaleMarketSupport ? ['Kadın benzinlik personelini ek market desteği olarak kullanma seçeneğini açın.'] : []),
+        'Uygun Joker veya yeterli tarihlerde çalışabilecek geçici market personeli ekleyin.'
+      ],
+      `Bu dönem market için ${marketDemand} yedek vardiya gerekiyor; mevcut geçici personel, Joker ve kadın destek kapasitesi ${marketCapacity}. En az ${marketDemand - marketCapacity} vardiya eksik.`), stats};
   }
   const compatible = (p, day, shift) => {
     const prev = previous.get(p.id);
@@ -329,11 +351,11 @@ async function solve(input, options) {
     async function scheduleDay(d) {
       if (d === end) return await week(end);
       if (!await tick(d, 'coverage')) return false;
-      const signature = JSON.stringify([d, [...leave], [...borrowed].sort(), all.map(p => [work.get(p.id), previous.get(p.id)?.time, previous.get(p.id)?.shift])]);
+      const signature = JSON.stringify([d, [...leave], [...borrowedCounts].sort(), all.map(p => [work.get(p.id), previous.get(p.id)?.time, previous.get(p.id)?.shift])]);
       if (memo.has(signature)) return false;
       const market = days[d].market, fuel = days[d].petrol;
       const activePermanent = permanent.filter(p => leave.get(p.id) !== d && !annual(p, d));
-      const pool = [...activePermanent, ...temporary, ...petrol.filter(p => p.joker)];
+      const pool = [...activePermanent, ...temporary, ...petrol.filter(marketSupport)];
       const used = new Set();
       const marketSlots = new Set(BASE);
       function futureMarketPossible() {
@@ -353,8 +375,9 @@ async function solve(input, options) {
             const candidates = [
               ...temporary.filter(p => !annual(p, future) && (!shift ? BASE.some(s => eligible(p, s, true, future)) : eligible(p, shift, true, future)))
                 .map(p => `temporary:${future}:${p.id}`),
-              ...petrol.filter(p => p.joker && !borrowed.has(p.id) && leave.get(p.id) !== future &&
-                !annual(p, future) && (!shift ? BASE.some(s => eligible(p, s, true, future)) : eligible(p, shift, true, future))).map(p => `joker:${p.id}`)
+              ...petrol.filter(p => marketSupport(p) && (borrowedCounts.get(p.id) ?? 0) < jokerUsageLimit && leave.get(p.id) !== future &&
+                !annual(p, future) && (!shift ? BASE.some(s => eligible(p, s, true, future)) : eligible(p, shift, true, future)))
+                .map(p => `joker:${p.id}${jokerUsageLimit === 1 ? '' : `:${future}`}`)
             ];
             demands.push(candidates);
           }
@@ -372,7 +395,7 @@ async function solve(input, options) {
         for (let index = 0; index < demands.length; index++) {
           if (!augment(index, new Set())) {
             record(d + 1, 'market_future_coverage', demands.length, matched.size,
-              ['Add skilled temporary workers or distinct unused Jokers, or adjust leave.'], 'Future market vacancies cannot all be covered.');
+              ['Add skilled temporary workers or support staff, raise the usage limit, or adjust leave.'], 'Future market vacancies cannot all be covered.');
             return false;
           }
         }
@@ -387,29 +410,34 @@ async function solve(input, options) {
         let selected, domain;
         for (const shift of marketSlots) {
           const possible = pool.filter(p => !used.has(p.id) && !annual(p, d) && leave.get(p.id) !== d &&
-            work.get(p.id) < 6 && (!p.joker || !borrowed.has(p.id)) &&
+            work.get(p.id) < 6 && (!marketSupport(p) || (borrowedCounts.get(p.id) ?? 0) < jokerUsageLimit) &&
             (eligible(p, shift, true, d) || (p.leaveReturnDayShift && shift !== 'night' && d > 0 &&
               (days[d - 1].market.weeklyRest.includes(p.id) || days[d - 1].market.annualLeave.includes(p.id)) &&
               ruleAllows(rules, p.id, dates[d], shift, petrolIds))) && compatible(p, d, shift));
           if (!domain || possible.length < domain.length) { selected = shift; domain = possible; }
         }
         if (domain.length === 0) {
-          record(d, 'market_coverage', 1, 0, ['Add a skilled temporary worker or unused Joker, or adjust leave and prior shifts.'], `No eligible person for market ${selected}.`);
+          record(d, 'market_coverage', 1, 0, ['Add a skilled temporary worker or eligible Joker/woman support, raise the usage limit, or adjust leave and prior shifts.'], `No eligible person for market ${selected}.`);
           return false;
         }
-        domain.sort((a, b) => Number(activePermanent.includes(b)) - Number(activePermanent.includes(a)) ||
-          Number(!!a.joker) - Number(!!b.joker) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+        const priority = p => activePermanent.includes(p) ? 0
+          : temporaryIds.has(p.id) ? 1 : p.joker ? 2 : 3;
+        domain.sort((a, b) => priority(a) - priority(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
         marketSlots.delete(selected);
         for (const p of domain) {
           if (!activePermanent.includes(p) && activePermanent.filter(q => !used.has(q.id)).length >= marketSlots.size + 1) continue;
           used.add(p.id);
-          if (p.joker) borrowed.add(p.id);
+          if (marketSupport(p)) borrowedCounts.set(p.id, (borrowedCounts.get(p.id) ?? 0) + 1);
           market[selected] = p.id;
           const old = put(p, d, selected);
-          if ((!p.joker || futureMarketPossible()) && await marketAssign()) return true;
+          if ((!marketSupport(p) || futureMarketPossible()) && await marketAssign()) return true;
           undo(p, old);
           market[selected] = null;
-          if (p.joker) borrowed.delete(p.id);
+          if (marketSupport(p)) {
+            const count = borrowedCounts.get(p.id) - 1;
+            if (count) borrowedCounts.set(p.id, count);
+            else borrowedCounts.delete(p.id);
+          }
           used.delete(p.id);
           if (stop) break;
         }
@@ -592,7 +620,11 @@ export function validateJointSchedule(input, schedule) {
   const permanent = input.market.permanent, temporary = input.market.temporary ?? [], petrol = input.petrol.staff;
   const all = [...permanent, ...temporary, ...petrol], people = new Map(all.map(p => [p.id, p]));
   const marketIds = new Set(permanent.map(p => p.id)), tempIds = new Set(temporary.map(p => p.id));
-  const petrolIds = new Set(petrol.map(p => p.id)), borrowed = new Set();
+  const petrolIds = new Set(petrol.map(p => p.id)), borrowedCounts = new Map();
+  const jokerUsageLimit = Math.min(input.jokerUsageLimit ?? 1, input.days);
+  const allowFemaleMarketSupport = input.allowFemaleMarketSupport !== false;
+  const marketSupport = person => person.joker === true ||
+    (allowFemaleMarketSupport && petrolIds.has(person.id) && person.gender === 'F');
   const prior = new Map(), restCounts = new Map(), workCounts = new Map();
   for (const shift of input.previousShifts ?? []) {
     const time = Date.parse(shift.date + 'T00:00:00Z'), old = prior.get(shift.id);
@@ -659,11 +691,13 @@ export function validateJointSchedule(input, schedule) {
         const isMarket = location === 'market';
         if (isMarket) {
           marketAssigned.add(id);
-          if (!marketIds.has(id) && !tempIds.has(id) && !(petrolIds.has(id) && person.joker))
+          if (!marketIds.has(id) && !tempIds.has(id) && !(petrolIds.has(id) && marketSupport(person)))
             add('market_eligibility', date, `${id} cannot work in the market.`, fix);
-          if (petrolIds.has(id) && person.joker) {
-            if (borrowed.has(id)) add('joker_limit', date, `${id} has already been borrowed.`, fix);
-            borrowed.add(id);
+          if (petrolIds.has(id) && marketSupport(person)) {
+            const uses = (borrowedCounts.get(id) ?? 0) + 1;
+            borrowedCounts.set(id, uses);
+            if (uses > jokerUsageLimit)
+              add('joker_limit', date, `${id} is used ${uses} times; the period limit is ${jokerUsageLimit}.`, fix, jokerUsageLimit, uses);
           }
         } else if (!petrolIds.has(id)) add('petrol_eligibility', date, `${id} cannot work in petrol.`, fix);
         if (annual(person, date) || marketLeave.has(id) || petrolLeave.has(id))
@@ -673,7 +707,7 @@ export function validateJointSchedule(input, schedule) {
         if (!ruleAllows(input.rules ?? [], id, date, shift, petrolIds))
           add('rule', date, `${id} violates an assignment rule on ${slot}.`, fix);
         const skillShift = baseShift(shift);
-        const skills = isMarket && person.joker ? person.marketSkills : person.skills;
+        const skills = isMarket && marketSupport(person) ? person.marketSkills : person.skills;
         const returnDay = isMarket && marketIds.has(id) && person.leaveReturnDayShift && skillShift !== 'night' &&
           d > 0 && schedule.market[d - 1].leave.includes(id);
         if (skills && !skills.includes(skillShift) && !returnDay) add('skills', date, `${id} lacks the skill for ${slot}.`, fix);

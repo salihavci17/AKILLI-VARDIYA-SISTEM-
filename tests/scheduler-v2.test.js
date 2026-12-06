@@ -25,7 +25,8 @@ function assertValidPlan(x, days) {
   const last = new Map((x.previousShifts || []).map(s => [s.id, s]));
   const starts = {night: 0, morning: 8, evening: 16, intervalMorning: 7, intervalEvening: 15};
   const ends = {night: 8, morning: 16, evening: 24, intervalMorning: 15, intervalEvening: 23};
-  const borrowed = new Set();
+  const borrowed = new Map();
+  const jokerUsageLimit = x.jokerUsageLimit ?? 1;
   for (const [i, day] of days.entries()) {
     const assigned = new Set();
     for (const location of ['market', 'petrol']) {
@@ -47,11 +48,15 @@ function assertValidPlan(x, days) {
           const p = byId.get(id);
           assert.ok(!(p.annualLeave || []).includes(day.date));
           assert.ok(!weekly.includes(id));
-          const skills = location === 'market' && p.joker ? p.marketSkills : p.skills;
+          const marketSupport = x.petrol.staff.includes(p) &&
+            (p.joker || (x.allowFemaleMarketSupport !== false && p.gender === 'F'));
+          const skills = location === 'market' && marketSupport ? p.marketSkills : p.skills;
           assert.ok(!skills || skills.includes(shift));
-          if (location === 'market' && p.joker) {
-            assert.ok(!borrowed.has(id), `${id} borrowed twice`);
-            borrowed.add(id);
+          if (location === 'market' && x.petrol.staff.includes(p)) {
+            assert.ok(marketSupport, `${id} is not eligible for market support`);
+            const uses = (borrowed.get(id) || 0) + 1;
+            borrowed.set(id, uses);
+            assert.ok(uses <= jokerUsageLimit, `${id} exceeded the period support limit`);
           }
           const prior = last.get(id);
           if (prior) {
@@ -130,6 +135,7 @@ test('market shortage is actionable in Turkish and never returns a partial sched
   const {generateJointSchedule} = await engine;
   const x = input();
   x.market.temporary = [];
+  x.allowFemaleMarketSupport = false;
   x.petrol.staff.slice(4, 6).forEach(p => { p.joker = true; });
   const result = await generateJointSchedule(x);
   assert.equal(result.ok, false);
@@ -137,11 +143,67 @@ test('market shortage is actionable in Turkish and never returns a partial sched
   assert.equal(result.diagnostics[0].constraint, 'market_loan_capacity');
   assert.equal(result.diagnostics[0].needed, 3);
   assert.equal(result.diagnostics[0].available, 2);
-  assert.match(result.diagnostics[0].message, /3 yedek vardiya.*en fazla 2.*1 vardiya eksik/);
-  assert.match(result.diagnostics[0].suggestions[0], /Personel bölümünde.*1 uygun Joker.*geçici market/);
+  assert.match(result.diagnostics[0].message, /3 yedek vardiya.*kapasitesi 2.*1 vardiya eksik/);
+  assert.match(result.diagnostics[0].suggestions[0], /dönemlik kullanım sınırını artırın/);
+  assert.match(result.diagnostics[0].suggestions[1], /Kadın benzinlik personelini.*seçeneğini açın/);
 });
 
-test('temporary availability and one-use Jokers can jointly meet preflight demand', async () => {
+test('female petrol staff can cover an additional market vacancy after marked Jokers', async () => {
+  const {generateJointSchedule, validateJointSchedule} = await engine;
+  const x = input();
+  x.market.temporary = [];
+  x.market.permanent.forEach((p, i) => { p.weeklyRest = i + 1; });
+  x.petrol.staff.slice(4, 6).forEach(p => {
+    p.joker = true;
+    p.marketSkills = ['night', 'morning', 'evening'];
+  });
+  const result = await generateJointSchedule(x);
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  assert.equal(validateJointSchedule(x, result.schedule).valid, true);
+  assertValidPlan(x, result.schedule);
+  const supportIds = ['night', 'day', 'evening'].flatMap(shift =>
+    result.schedule.market.map(day => day.shifts[shift][0]))
+    .filter(id => x.petrol.staff.some(person => person.id === id));
+  assert.equal(supportIds.length, 3);
+  assert.ok(supportIds.some(id => {
+    const person = x.petrol.staff.find(entry => entry.id === id);
+    return person.gender === 'F' && !person.joker;
+  }));
+  assert.ok(validateJointSchedule({...x, allowFemaleMarketSupport: false}, result.schedule)
+    .diagnostics.some(diagnostic => diagnostic.constraint === 'market_eligibility'));
+});
+
+test('configured Joker usage limit allows two marked Jokers to cover three market leaves', async () => {
+  const {generateJointSchedule, validateJointSchedule} = await engine;
+  const x = input();
+  x.market.temporary = [];
+  x.allowFemaleMarketSupport = false;
+  x.jokerUsageLimit = 2;
+  x.market.permanent.forEach((p, i) => { p.weeklyRest = i + 1; });
+  x.petrol.staff.slice(4, 6).forEach(p => {
+    p.joker = true;
+    p.marketSkills = ['night', 'morning', 'evening'];
+  });
+  const result = await generateJointSchedule(x);
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  assert.equal(validateJointSchedule(x, result.schedule).valid, true);
+  assertValidPlan(x, result.schedule);
+  const uses = new Map();
+  for (const day of result.schedule.market) {
+    for (const shift of ['night', 'day', 'evening']) {
+      const id = day.shifts[shift][0];
+      if (x.petrol.staff.find(person => person.id === id)?.joker)
+        uses.set(id, (uses.get(id) || 0) + 1);
+    }
+  }
+  assert.equal([...uses.values()].reduce((sum, count) => sum + count, 0), 3);
+  assert.ok([...uses.values()].some(count => count === 2));
+  assert.ok([...uses.values()].every(count => count <= 2));
+  assert.ok(validateJointSchedule({...x, jokerUsageLimit: 1}, result.schedule)
+    .diagnostics.some(diagnostic => diagnostic.constraint === 'joker_limit'));
+});
+
+test('temporary availability and limited-use Jokers can jointly meet preflight demand', async () => {
   const {generateJointSchedule, validateJointSchedule} = await engine;
   const x = input();
   x.market.permanent.forEach((p, i) => { p.weeklyRest = i + 1; });
@@ -181,6 +243,7 @@ test('diagnoses hard coverage failure instead of publishing incomplete shifts', 
     const {generateJointSchedule} = await engine;
     const x = input();
     x.market.temporary = [];
+    x.allowFemaleMarketSupport = false;
     x.petrol.staff.forEach(p => { p.joker = false; });
     x.petrol.staff[0].joker = true;
     x.petrol.staff[0].marketSkills = ['night', 'morning', 'evening'];
@@ -257,6 +320,8 @@ test('rejects invalid requests without attempting a search', async () => {
   assert.ok(validateScheduleInput(x).some(e => /Duplicate/.test(e.message)));
   assert.equal((await generateJointSchedule(x)).diagnostics[0].constraint, 'input');
   assert.equal((await generateJointSchedule({...input(), startDate: '2026-02-30'})).diagnostics[0].constraint, 'input');
+  assert.ok(validateScheduleInput({...input(), jokerUsageLimit: 0}).some(e => /jokerUsageLimit/.test(e.message)));
+  assert.ok(validateScheduleInput({...input(), allowFemaleMarketSupport: 'yes'}).some(e => /allowFemaleMarketSupport/.test(e.message)));
 });
 
 test('validator catches manual edits without mutating the schedule', async () => {
@@ -297,6 +362,7 @@ test('search backtracks a Joker choice to reserve the only skilled worker for a 
   const {generateJointSchedule, validateJointSchedule} = await engine;
   const x = input();
   x.market.temporary = [];
+  x.allowFemaleMarketSupport = false;
   x.market.permanent.forEach((p, i) => { p.weeklyRest = i + 1; p.skills = [['night'], ['morning'], ['evening']][i]; });
   const jokers = x.petrol.staff.slice(4, 7);
   jokers.forEach((p, i) => { p.joker = true; p.marketSkills = [['night', 'morning'], ['night'], ['morning', 'evening']][i]; });
@@ -360,6 +426,7 @@ test('global rules apply to the petrol roster, including Joker work in market', 
 test('temporary market availability is inclusive and respected by solver and validator', async () => {
   const {generateJointSchedule, validateJointSchedule} = await engine;
   const x = input();
+  x.allowFemaleMarketSupport = false;
   x.market.permanent.forEach((p, i) => { p.weeklyRest = i + 1; });
   x.market.temporary = [
     {id: 'T00', from: '2026-11-16', to: '2026-11-16'},

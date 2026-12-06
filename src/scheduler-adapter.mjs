@@ -133,6 +133,8 @@ export function buildSchedulerInput(state, startDate, weeks, includeHistory = tr
     return {
         startDate,
         days,
+        jokerUsageLimit: state.jokerUsageLimit,
+        allowFemaleMarketSupport: state.allowFemaleMarketSupport,
         market: {
             permanent: permanent.map((person) => marketPerson(person, false)),
             temporary: temporary.map((person) => marketPerson(person, true))

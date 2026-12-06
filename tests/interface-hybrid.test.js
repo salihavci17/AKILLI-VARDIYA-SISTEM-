@@ -11,7 +11,8 @@ const styles = read('style.css');
 test('legacy single-page cards expose the V2 planner rather than the old scheduler', () => {
     for (const id of ['staffPanel', 'rulesPanel', 'schedulePanel', 'generateButton', 'cancelGeneration',
         'petrolStaffForm', 'marketStaffForm', 'leaveForm', 'ruleForm', 'savedScheduleSelect',
-        'downloadCsv', 'downloadImage', 'shareWhatsApp', 'printSchedule', 'scheduleStats']) {
+        'downloadCsv', 'downloadImage', 'shareWhatsApp', 'allowFemaleMarketSupport', 'jokerUsageLimit',
+        'printSchedule', 'scheduleStats']) {
         assert.match(page, new RegExp(`id="${id}"`));
     }
     assert.match(page, /src="src\/app\.mjs"/);
@@ -19,6 +20,7 @@ test('legacy single-page cards expose the V2 planner rather than the old schedul
     assert.match(styles, /#staffPanel\s*\{\s*order:\s*2/);
     assert.match(styles, /#schedulePanel\s*\{\s*order:\s*4/);
     assert.match(page, /value="12">12 hafta/);
+    assert.match(page, /Kadın benzinlik personeli ek market desteği olarak kullanılabilir/);
     assert.match(app, /navigator\.share/);
     assert.match(app, /https:\/\/wa\.me\/\?text=/);
     assert.match(app, /count\.weekend\+\+/);

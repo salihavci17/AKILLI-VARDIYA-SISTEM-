@@ -111,7 +111,12 @@
 
                 <article class="card">
                     <div class="card-heading"><div><p class="eyebrow">MARKET EKİBİ</p><h3>🏪 Market personeli</h3></div><span id="marketCount" class="count">0</span></div>
-                    <p class="market-uyari">Üç kalıcı market personelinin izinlerinde geçici destek veya benzinlikten Joker gerekir. Her Joker bir dönemde yalnız bir gün ödünç verilir. Geçici personelin çalışabileceği tarihleri ve kalıcı personelin izin tercihini belirtin.</p>
+                    <p class="market-uyari">Kadın benzinlik personeli ihtiyaç halinde ek market desteği olabilir. Dönem içinde kişi başına kaç market görevi verileceğini aşağıdan belirleyin.</p>
+                    <div class="market-support-settings">
+                        <label class="check-field"><input id="allowFemaleMarketSupport" type="checkbox" checked><span>Kadın benzinlik personeli ek market desteği olarak kullanılabilir</span></label>
+                        <label class="field"><span>Joker / kadın destek personeli için dönemlik kullanım sınırı</span><input id="jokerUsageLimit" type="number" min="1" max="84" value="1" required></label>
+                        <small class="muted">Sınır her personel için, oluşturulan vardiya dönemi boyunca geçerlidir. Joker ve destek personeli aynı gün iki bölüme yazılmaz.</small>
+                    </div>
                     <form id="marketStaffForm" class="form-stack">
                         <label class="field"><span>Ad soyad</span><input name="name" required maxlength="80"></label>
                         <div class="form-grid">
@@ -165,8 +170,8 @@
                 <h3>Planlayıcının gözettiği sabit kurallar</h3>
                 <ul>
                     <li>İki vardiya arasında en az 8 saat dinlenme; önceki dönemin son günü de hesaba katılır.</li>
-                    <li>Market izninde en fazla iki kalıcı çalışan aynı gün izinli; her eksik yer farklı Joker veya geçici personelle tamamlanır.</li>
-                    <li>Bir Joker tüm plan boyunca en fazla bir market gününde ödünç çalışır ve aynı gün benzinliğe yazılmaz.</li>
+                    <li>Market izninde en fazla iki kalıcı çalışan aynı gün izinli; her eksik yer geçici personel, Joker veya etkinleştirilen kadın destek personeliyle tamamlanır.</li>
+                    <li>Joker ve kadın destek personelinin dönemlik market kullanım sayısı ayarlardan belirlenir; aynı gün benzinliğe yazılmaz.</li>
                     <li>Her personel haftada en fazla 6 gün çalışır; vardiya yetkinliği ve yıllık izinler korunur.</li>
                 </ul>
             </article>

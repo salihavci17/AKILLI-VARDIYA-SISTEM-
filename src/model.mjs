@@ -12,6 +12,8 @@ export function emptyState() {
         marketStaff: [],
         annualLeaves: [],
         petrolRules: [],
+        jokerUsageLimit: 1,
+        allowFemaleMarketSupport: true,
         history: [],
         schedules: []
     };
@@ -66,6 +68,10 @@ function normalizeDay(day, market) {
 export function normalizeState(raw = {}) {
     const state = emptyState();
     state.savedAt = Number(raw.savedAt) || 0;
+    const jokerUsageLimit = Number(raw.jokerUsageLimit ?? raw.marketJokerUsageLimit);
+    state.jokerUsageLimit = Number.isInteger(jokerUsageLimit) && jokerUsageLimit >= 1 && jokerUsageLimit <= 84
+        ? jokerUsageLimit : 1;
+    state.allowFemaleMarketSupport = raw.allowFemaleMarketSupport !== false;
     state.petrolStaff = (Array.isArray(raw.petrolStaff) ? raw.petrolStaff : []).map((p) => ({
         id: p.id || personId(p.name ?? p.isim),
         name: String(p.name ?? p.isim ?? '').trim(),
@@ -132,6 +138,8 @@ export function fromLegacyData(data = {}) {
         marketPersoneller: data.marketStaff ?? data.marketPersoneller ?? data.market_staff,
         annualLeaves: data.annualLeaves ?? data.izinler,
         petrolRules: data.petrolRules ?? data.kurallar,
+        jokerUsageLimit: data.jokerUsageLimit ?? data.marketJokerUsageLimit,
+        allowFemaleMarketSupport: data.allowFemaleMarketSupport,
         history: data.history ?? data.hafiza,
         schedules: data.schedules
     });
@@ -139,6 +147,8 @@ export function fromLegacyData(data = {}) {
 
 export function toLegacyStaff(state) {
     return {
+        jokerUsageLimit: state.jokerUsageLimit ?? 1,
+        allowFemaleMarketSupport: state.allowFemaleMarketSupport !== false,
         personeller: state.petrolStaff.map((p) => ({
             isim: p.name,
             cinsiyet: p.gender === 'F' ? 'K' : 'E',
@@ -187,6 +197,7 @@ function legacyMarketPerson(id, state) {
         : state.petrolStaff.find((entry) => entry.id === id)
             || state.marketStaff.find((entry) => entry.id === id)
             || { id };
+    const petrolStaff = state.petrolStaff.some((entry) => entry.id === person.id);
     const skill = state.petrolStaff.some((entry) => entry.id === person.id)
         ? person.marketSkill : person.skill;
     return {
@@ -196,7 +207,7 @@ function legacyMarketPerson(id, state) {
         yetkinlik: skill === 'night' || person.yetkinlik === 'sadece_gece' ? 'sadece_gece'
             : skill === 'day' || person.yetkinlik === 'sadece_gunduz' ? 'sadece_gunduz' : 'ikisi_de',
         gecici: person.temporary === true || person.gecici === true,
-        odunc: person.borrowed === true || person.odunc === true,
+        odunc: person.borrowed === true || person.odunc === true || petrolStaff,
         joker: person.joker === true || person.odunc === true
     };
 }

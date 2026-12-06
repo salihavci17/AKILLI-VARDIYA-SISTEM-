@@ -58,6 +58,10 @@ function staffForId(id) {
         || { id, name: id };
 }
 
+function canSupportMarket(person) {
+    return person.joker || (state.allowFemaleMarketSupport && person.gender === 'F');
+}
+
 function persist() {
     pendingSave = pendingSave.then(async () => {
         await stateStore.save(state);
@@ -77,19 +81,21 @@ function renderStaff() {
     const skillSelect = (person, field, choices, label) => `<select data-field="${field}" aria-label="${escapeHtml(person.name)} ${label}">${choices.map(([value, name]) =>
         `<option value="${value}" ${person[field] === value ? 'selected' : ''}>${name}</option>`).join('')}</select>`;
     const marketSkills = [['both', 'Gece ve gündüz'], ['night', 'Sadece gece'], ['day', 'Sadece gündüz']];
+    $('#allowFemaleMarketSupport').checked = state.allowFemaleMarketSupport;
+    $('#jokerUsageLimit').value = String(state.jokerUsageLimit);
     $('#petrolCount').textContent = state.petrolStaff.length;
     $('#marketCount').textContent = state.marketStaff.length;
     $('#petrolStaffList').innerHTML = state.petrolStaff.length
         ? state.petrolStaff.map((person) => `
             <div class="staff-row" data-kind="petrol" data-id="${escapeHtml(person.id)}">
-                <div><strong>${escapeHtml(person.name)}</strong><small>${person.gender === 'F' ? 'Kadın' : 'Erkek'} · ${person.joker ? 'Joker' : 'Benzinlik'}</small></div>
+                <div><strong>${escapeHtml(person.name)}</strong><small>${person.gender === 'F' ? 'Kadın' : 'Erkek'} · ${person.joker ? 'Joker' : person.gender === 'F' && state.allowFemaleMarketSupport ? 'Kadın destek' : 'Benzinlik'}</small></div>
                 <div class="staff-actions">
                     <select data-field="active" aria-label="${escapeHtml(person.name)} çalışma durumu">
                         <option value="true" ${person.active ? 'selected' : ''}>Aktif</option><option value="false" ${!person.active ? 'selected' : ''}>Pasif</option>
                     </select>
                     ${skillSelect(person, 'skill', [['all', 'Tüm vardiyalar'], ['day-evening', 'Sabah ve akşam'], ['morning', 'Sadece sabah'], ['evening', 'Sadece akşam'], ['night', 'Sadece gece']], 'vardiya yetkinliği')}
                     <label class="compact-check" title="Joker"><input data-field="joker" type="checkbox" ${person.joker ? 'checked' : ''}> Joker</label>
-                    ${person.joker ? skillSelect(person, 'marketSkill', marketSkills, 'market yetkinliği') : ''}
+                    ${canSupportMarket(person) ? skillSelect(person, 'marketSkill', marketSkills, 'market yetkinliği') : ''}
                     <button data-action="remove" type="button">Sil</button>
                 </div>
             </div>`).join('')
@@ -157,7 +163,7 @@ function getAssignmentIds(day, shift) {
 function renderPersonCell(ids, editable, service, date, shift) {
     if (editable) {
         const personOptions = service === 'market'
-            ? [...state.marketStaff.filter((p) => !p.temporary), ...state.marketStaff.filter((p) => p.temporary), ...state.petrolStaff.filter((p) => p.joker)]
+            ? [...state.marketStaff.filter((p) => !p.temporary), ...state.marketStaff.filter((p) => p.temporary), ...state.petrolStaff.filter(canSupportMarket)]
             : state.petrolStaff;
         const capacity = service === 'market' ? 1
             : shift === 'night' ? 2 : shift === 'morning' || shift === 'evening' ? 3 : 1;
@@ -173,9 +179,12 @@ function renderPersonCell(ids, editable, service, date, shift) {
     return ids.map((id) => {
         const staff = staffForId(id);
         const idValue = typeof id === 'string' ? id : id?.id ?? id?.staffId;
-        const borrowed = service === 'market' && (typeof id === 'object' && id?.odunc
-            || state.petrolStaff.some((person) => person.id === idValue && person.joker));
-        return `<span class="person-chip ${borrowed ? 'is-borrowed' : ''}"><span>${escapeHtml(staff.name)}</span>${borrowed ? '<span class="borrowed-label"> · Joker</span>' : ''}</span>`;
+        const borrowedPerson = service === 'market'
+            ? state.petrolStaff.find((person) => person.id === idValue) : null;
+        const borrowed = service === 'market' && (typeof id === 'object' && id?.odunc || borrowedPerson);
+        const borrowedLabel = borrowedPerson?.joker || (typeof id === 'object' && id?.joker)
+            ? 'Joker' : 'Kadın destek';
+        return `<span class="person-chip ${borrowed ? 'is-borrowed' : ''}"><span>${escapeHtml(staff.name)}</span>${borrowed ? `<span class="borrowed-label"> · ${borrowedLabel}</span>` : ''}</span>`;
     }).join(' ');
 }
 
@@ -644,6 +653,21 @@ function addEventListeners() {
     $('#marketStaffForm [name="temporary"]').addEventListener('change', (event) => {
         $('.temporary-dates').hidden = event.target.value !== 'true';
     });
+    $('#allowFemaleMarketSupport').addEventListener('change', (event) => {
+        state.allowFemaleMarketSupport = event.target.checked;
+        renderStaff();
+        void persist();
+    });
+    $('#jokerUsageLimit').addEventListener('change', (event) => {
+        const limit = Number(event.target.value);
+        if (!Number.isInteger(limit) || limit < 1 || limit > 84) {
+            showToast('Kullanım sınırı 1 ile 84 arasında tam sayı olmalıdır.', 'error');
+            event.target.value = String(state.jokerUsageLimit);
+            return;
+        }
+        state.jokerUsageLimit = limit;
+        void persist();
+    });
     $('#petrolStaffList').addEventListener('change', onStaffListChange);
     $('#marketStaffList').addEventListener('change', onStaffListChange);
     $('#petrolStaffList').addEventListener('click', onStaffListClick);
@@ -715,7 +739,10 @@ async function start() {
         console.error('Uygulama başlatılamadı.', error);
         $('#saveStatus').textContent = 'Kayıt yüklenemedi';
         showToast(error.message || 'Kayıtlar yüklenemedi; sayfayı yenileyip tekrar deneyin.', 'error');
-        state = { petrolStaff: [], marketStaff: [], annualLeaves: [], petrolRules: [], history: [], schedules: [] };
+        state = {
+            petrolStaff: [], marketStaff: [], annualLeaves: [], petrolRules: [],
+            jokerUsageLimit: 1, allowFemaleMarketSupport: true, history: [], schedules: []
+        };
         renderStaff();
     }
 }

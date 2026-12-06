@@ -32,6 +32,8 @@ test('scheduler adapter maps staff, leave, fixed rests, skills and prior joint a
 
     const input = buildSchedulerInput(state, '2026-12-13', 1);
     assert.equal(input.days, 7);
+    assert.equal(input.jokerUsageLimit, 1);
+    assert.equal(input.allowFemaleMarketSupport, true);
     assert.deepEqual(input.market.permanent[0].weeklyRest, 1);
     assert.deepEqual(input.market.permanent[0].skills, ['night', 'morning', 'evening']);
     assert.equal(input.market.permanent[1].leaveReturnDayShift, true);

@@ -25,7 +25,7 @@ function unionById(localItems, remoteItems, idOf) {
     return [...merged.values()];
 }
 
-function mergeStates(local, remote) {
+function mergeStates(local, remote, preferLocalSettings = false) {
     const a = normalizeState(local);
     const b = normalizeState(remote);
     const schedules = new Map(b.schedules.map((schedule) => [schedule.id, schedule]));
@@ -37,6 +37,9 @@ function mergeStates(local, remote) {
         ...b,
         ...a,
         savedAt: Math.max(a.savedAt, b.savedAt),
+        jokerUsageLimit: preferLocalSettings ? a.jokerUsageLimit : b.jokerUsageLimit,
+        allowFemaleMarketSupport: preferLocalSettings
+            ? a.allowFemaleMarketSupport : b.allowFemaleMarketSupport,
         petrolStaff: unionById(a.petrolStaff, b.petrolStaff, (p) => p.id),
         marketStaff: unionById(a.marketStaff, b.marketStaff, (p) => p.id),
         annualLeaves: unionById(a.annualLeaves, b.annualLeaves,
@@ -121,20 +124,26 @@ async function createCloudAdapter() {
         const snapshot = await getDoc(doc(db, name, id));
         return snapshot.exists() ? snapshot.data().data : null;
     };
+    const readRulesDocument = async () => {
+        const snapshot = await getDoc(doc(db, 'kurallar', 'liste'));
+        return snapshot.exists() ? snapshot.data() : null;
+    };
     return {
         async loadLegacy() {
-            const [petrolStaff, annualLeaves, history, petrolRules, marketStaff, fuel, market] =
+            const [petrolStaff, annualLeaves, history, rulesDocument, marketStaff, fuel, market] =
                 await Promise.all([
                     readList('personeller', 'liste'),
                     readList('izinler', 'liste'),
                     readList('hafiza', 'gecmis'),
-                    readList('kurallar', 'liste'),
+                    readRulesDocument(),
                     readList('market_personeller', 'liste'),
                     getDocs(collection(db, 'takvimler')),
                     getDocs(collection(db, 'market_takvimler'))
                 ]);
             return {
-                petrolStaff, annualLeaves, history, petrolRules, marketStaff,
+                petrolStaff, annualLeaves, history, marketStaff,
+                petrolRules: rulesDocument?.data,
+                ...rulesDocument?.settings,
                 schedules: combineLegacySchedules(
                     fuel.docs.map((snapshot) => ({ id: snapshot.id, data: snapshot.data().data })),
                     market.docs.map((snapshot) => ({ id: snapshot.id, data: snapshot.data().data }))
@@ -146,7 +155,13 @@ async function createCloudAdapter() {
             const writes = [
                 setDoc(doc(db, 'personeller', 'liste'), { data: legacy.personeller }),
                 setDoc(doc(db, 'izinler', 'liste'), { data: legacy.izinler }),
-                setDoc(doc(db, 'kurallar', 'liste'), { data: legacy.kurallar }),
+                setDoc(doc(db, 'kurallar', 'liste'), {
+                    data: legacy.kurallar,
+                    settings: {
+                        jokerUsageLimit: legacy.jokerUsageLimit,
+                        allowFemaleMarketSupport: legacy.allowFemaleMarketSupport
+                    }
+                }),
                 setDoc(doc(db, 'hafiza', 'gecmis'), { data: legacy.hafiza }),
                 setDoc(doc(db, 'market_personeller', 'liste'), { data: legacy.marketPersoneller })
             ];
@@ -202,7 +217,12 @@ export function createStorage({ storage = globalThis.localStorage, cloudFactory 
             } catch (error) {
                 console.error('Bulut kayıtları yüklenemedi; yerel kayıtlar kullanılacak.', error);
             }
-            const state = mergeStates(local, remote);
+            const hasLocalSettings = stored && (
+                (Number.isInteger(stored.jokerUsageLimit) &&
+                    stored.jokerUsageLimit >= 1 && stored.jokerUsageLimit <= 84) ||
+                typeof stored.allowFemaleMarketSupport === 'boolean'
+            );
+            const state = mergeStates(local, remote, hasLocalSettings);
             return { state, cloudAvailable, migrated: !stored };
         },
         async save(rawState) {

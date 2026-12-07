@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fromLegacyData, normalizeState, toLegacySchedule, toLegacyStaff } from '../src/model.mjs';
+import { fromLegacyData, normalizeState, toLegacySchedule, toLegacyStaff, updateStaffGroup } from '../src/model.mjs';
 
 test('legacy petrol and market profiles migrate without losing Joker or leave preferences', () => {
     const state = fromLegacyData({
@@ -55,6 +55,32 @@ test('Joker settings default safely and round-trip through legacy cloud payloads
     const legacy = toLegacyStaff(state);
     assert.equal(legacy.jokerUsageLimit, 4);
     assert.equal(legacy.allowFemaleMarketSupport, false);
+});
+
+test('bulk staff updates target the requested group and preserve unrelated fields', () => {
+    const state = normalizeState({
+        petrolStaff: [
+            { id: 'fuel-a', name: 'FUEL A', gender: 'M', active: true, skill: 'all', joker: false, marketSkill: 'both' },
+            { id: 'fuel-b', name: 'FUEL B', gender: 'F', active: false, skill: 'night', joker: true, marketSkill: 'night' }
+        ],
+        marketStaff: [
+            { id: 'market-a', name: 'MARKET A', gender: 'M', active: true, skill: 'both' },
+            { id: 'temp', name: 'TEMP', gender: 'F', active: true, skill: 'day', temporary: true }
+        ]
+    });
+
+    assert.equal(updateStaffGroup(state, 'all', 'active', 'false'), 4);
+    assert.ok([...state.petrolStaff, ...state.marketStaff].every(person => !person.active));
+    assert.equal(updateStaffGroup(state, 'all', 'marketSkill', 'night'), 4);
+    assert.ok(state.petrolStaff.every(person => person.marketSkill === 'night'));
+    assert.ok(state.marketStaff.every(person => person.skill === 'night'));
+    assert.equal(updateStaffGroup(state, 'market', 'leavePreference', '2'), 1);
+    assert.equal(state.marketStaff[0].leavePreference, 2);
+    assert.equal(state.marketStaff[1].leavePreference, null);
+    assert.equal(state.petrolStaff[0].joker, false);
+    assert.equal(state.marketStaff[0].gender, 'M');
+    assert.throws(() => updateStaffGroup(state, 'all', 'joker', 'true'), /Unsupported/);
+    assert.throws(() => updateStaffGroup(state, 'petrol', 'active', 'maybe'), /Invalid/);
 });
 
 test('legacy assigned leave days are not mistaken for fixed leave preferences', () => {

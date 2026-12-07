@@ -1,10 +1,43 @@
 import { createStorage } from './storage.mjs';
-import { personId } from './model.mjs';
+import { personId, updateStaffGroup } from './model.mjs';
 import { validateJointSchedule } from './scheduler.mjs';
 import { buildSchedulerInput, toEngineSchedule, toStoredSchedule } from './scheduler-adapter.mjs';
 
 const $ = (selector) => document.querySelector(selector);
 const DAYS = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
+const BULK_FIELDS = {
+    all: [
+        ['active', 'Çalışma durumu'],
+        ['gender', 'Cinsiyet'],
+        ['marketSkill', 'Market vardiya yetkinliği']
+    ],
+    petrol: [
+        ['active', 'Çalışma durumu'],
+        ['gender', 'Cinsiyet'],
+        ['skill', 'Benzinlik vardiya yetkinliği'],
+        ['joker', 'Joker desteği'],
+        ['marketSkill', 'Market vardiya yetkinliği']
+    ],
+    market: [
+        ['active', 'Çalışma durumu'],
+        ['gender', 'Cinsiyet'],
+        ['skill', 'Market vardiya yetkinliği'],
+        ['leavePreference', 'Haftalık izin günü'],
+        ['leaveReturnDayShift', 'İzin dönüşü gündüz vardiyası']
+    ]
+};
+const BULK_VALUES = {
+    active: [['true', 'Aktif'], ['false', 'Pasif']],
+    gender: [['M', 'Erkek'], ['F', 'Kadın']],
+    skill: [
+        ['all', 'Tüm vardiyalar'], ['day-evening', 'Sabah ve akşam'],
+        ['morning', 'Sadece sabah'], ['evening', 'Sadece akşam'], ['night', 'Sadece gece']
+    ],
+    marketSkill: [['both', 'Gece ve gündüz'], ['night', 'Sadece gece'], ['day', 'Sadece gündüz']],
+    joker: [['true', 'Joker yap'], ['false', 'Joker özelliğini kaldır']],
+    leavePreference: [['', 'Sistem seçsin'], ...DAYS.map((day, index) => [String(index), day])],
+    leaveReturnDayShift: [['true', 'Açık'], ['false', 'Kapalı']]
+};
 const stateStore = createStorage();
 let state;
 let currentSchedule = null;
@@ -62,6 +95,22 @@ function canSupportMarket(person) {
     return person.joker || (state.allowFemaleMarketSupport && person.gender === 'F');
 }
 
+function renderBulkStaffFields() {
+    const group = $('#bulkStaffGroup').value;
+    const fields = BULK_FIELDS[group];
+    const currentField = $('#bulkStaffField').value;
+    const field = fields.some(([value]) => value === currentField) ? currentField : fields[0][0];
+    $('#bulkStaffField').innerHTML = fields
+        .map(([value, label]) => `<option value="${value}" ${value === field ? 'selected' : ''}>${label}</option>`)
+        .join('');
+    const values = BULK_VALUES[field];
+    const currentValue = $('#bulkStaffValue').value;
+    const selected = values.some(([value]) => value === currentValue) ? currentValue : values[0][0];
+    $('#bulkStaffValue').innerHTML = values
+        .map(([value, label]) => `<option value="${value}" ${value === selected ? 'selected' : ''}>${label}</option>`)
+        .join('');
+}
+
 function persist() {
     pendingSave = pendingSave.then(async () => {
         await stateStore.save(state);
@@ -83,6 +132,7 @@ function renderStaff() {
     const marketSkills = [['both', 'Gece ve gündüz'], ['night', 'Sadece gece'], ['day', 'Sadece gündüz']];
     $('#allowFemaleMarketSupport').checked = state.allowFemaleMarketSupport;
     $('#jokerUsageLimit').value = String(state.jokerUsageLimit);
+    renderBulkStaffFields();
     $('#petrolCount').textContent = state.petrolStaff.length;
     $('#marketCount').textContent = state.marketStaff.length;
     $('#petrolStaffList').innerHTML = state.petrolStaff.length
@@ -391,6 +441,29 @@ function addLeave(form) {
     void persist();
 }
 
+function applyBulkStaffUpdate(event) {
+    event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    const group = fields.get('group');
+    const field = fields.get('field');
+    const value = fields.get('value');
+    const count = group === 'all'
+        ? state.petrolStaff.length + state.marketStaff.length
+        : group === 'petrol' ? state.petrolStaff.length
+            : state.marketStaff.filter((person) => !person.temporary).length;
+    if (!count) {
+        showToast('Bu grupta güncellenecek personel bulunmuyor.', 'error');
+        return;
+    }
+    if (!confirm(`${count} personelin seçilen "${$('#bulkStaffField').selectedOptions[0].textContent}" kuralı güncellensin mi?`)) {
+        return;
+    }
+    const updated = updateStaffGroup(state, group, field, value);
+    renderStaff();
+    void persist();
+    showToast(`${updated} personelin seçilen kuralı güncellendi.`);
+}
+
 function runGeneration() {
     if (activeWorker) return;
     const startDate = $('#startDate').value;
@@ -650,6 +723,9 @@ function addEventListeners() {
     document.querySelectorAll('.tab').forEach((button) => button.addEventListener('click', () => tabTo(button.dataset.tab)));
     $('#petrolStaffForm').addEventListener('submit', (event) => { event.preventDefault(); addPetrolStaff(event.currentTarget); });
     $('#marketStaffForm').addEventListener('submit', (event) => { event.preventDefault(); addMarketStaff(event.currentTarget); });
+    $('#bulkStaffGroup').addEventListener('change', renderBulkStaffFields);
+    $('#bulkStaffField').addEventListener('change', renderBulkStaffFields);
+    $('#bulkStaffForm').addEventListener('submit', applyBulkStaffUpdate);
     $('#marketStaffForm [name="temporary"]').addEventListener('change', (event) => {
         $('.temporary-dates').hidden = event.target.value !== 'true';
     });

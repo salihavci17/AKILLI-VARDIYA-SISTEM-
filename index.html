@@ -90,6 +90,26 @@
 
         <section id="staffPanel" class="panel" aria-labelledby="staffTitle">
             <div class="section-title"><div><p class="eyebrow">KADRO YÖNETİMİ</p><h2 id="staffTitle">Personel</h2></div></div>
+            <article class="card bulk-staff-card">
+                <div class="card-heading"><div><p class="eyebrow">TOPLU DÜZENLEME</p><h3>Kuralları personellere uygula</h3></div></div>
+                <p class="muted">Seçtiğiniz ayar hedef gruptaki herkese uygulanır. Diğer personel bilgileri değişmeden kalır.</p>
+                <form id="bulkStaffForm" class="bulk-staff-form">
+                    <label class="field"><span>Personel grubu</span>
+                        <select id="bulkStaffGroup" name="group">
+                            <option value="all">Tüm personel</option>
+                            <option value="petrol">Sadece benzinlik</option>
+                            <option value="market">Sadece kalıcı market kadrosu</option>
+                        </select>
+                    </label>
+                    <label class="field"><span>Güncellenecek kural</span>
+                        <select id="bulkStaffField" name="field"></select>
+                    </label>
+                    <label class="field"><span>Uygulanacak değer</span>
+                        <select id="bulkStaffValue" name="value"></select>
+                    </label>
+                    <button class="button button-primary" type="submit">Gruba uygula</button>
+                </form>
+            </article>
             <div class="staff-columns">
                 <article class="card">
                     <div class="card-heading"><div><p class="eyebrow">BENZİNLİK EKİBİ</p><h3>Benzinlik personeli</h3></div><span id="petrolCount" class="count">0</span></div>

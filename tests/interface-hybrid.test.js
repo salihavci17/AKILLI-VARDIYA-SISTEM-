@@ -12,7 +12,7 @@ test('legacy single-page cards expose the V2 planner rather than the old schedul
     for (const id of ['staffPanel', 'rulesPanel', 'schedulePanel', 'generateButton', 'cancelGeneration',
         'petrolStaffForm', 'marketStaffForm', 'leaveForm', 'ruleForm', 'savedScheduleSelect',
         'downloadCsv', 'downloadImage', 'shareWhatsApp', 'allowFemaleMarketSupport', 'jokerUsageLimit',
-        'bulkStaffForm', 'bulkStaffGroup', 'bulkStaffField', 'bulkStaffValue',
+        'staffProfileDialog', 'staffProfileContent',
         'printSchedule', 'scheduleStats']) {
         assert.match(page, new RegExp(`id="${id}"`));
     }
@@ -25,13 +25,15 @@ test('legacy single-page cards expose the V2 planner rather than the old schedul
     assert.match(app, /navigator\.share/);
     assert.match(app, /https:\/\/wa\.me\/\?text=/);
     assert.match(app, /count\.weekend\+\+/);
-    assert.match(app, /updateStaffGroup\(state, group, field, value\)/);
+    assert.match(app, /openStaffProfile/);
+    assert.match(app, /getStaffHistory\(state, person\)/);
+    assert.match(app, /profile-rule-add/);
 });
 
 test('draft edits include weekly leave and remain subject to joint validation at save', () => {
     assert.match(app, /class="editing-leave"/);
-    assert.match(app, /data-field="leaveReturnDayShift"/);
-    assert.match(app, /skillSelect\(person, 'marketSkill'/);
+    assert.match(app, /name="leaveReturnDayShift"/);
+    assert.match(app, /name="marketSkill"/);
     assert.match(app, /validateJointSchedule\(input, toEngineSchedule\(currentSchedule\)\)/);
     const generation = app.slice(app.indexOf('function runGeneration()'), app.indexOf('function saveCurrentSchedule()'));
     assert.doesNotMatch(generation, /state\.schedules\.(push|splice)/);

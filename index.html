@@ -90,26 +90,7 @@
 
         <section id="staffPanel" class="panel" aria-labelledby="staffTitle">
             <div class="section-title"><div><p class="eyebrow">KADRO YÖNETİMİ</p><h2 id="staffTitle">Personel</h2></div></div>
-            <article class="card bulk-staff-card">
-                <div class="card-heading"><div><p class="eyebrow">TOPLU DÜZENLEME</p><h3>Kuralları personellere uygula</h3></div></div>
-                <p class="muted">Seçtiğiniz ayar hedef gruptaki herkese uygulanır. Diğer personel bilgileri değişmeden kalır.</p>
-                <form id="bulkStaffForm" class="bulk-staff-form">
-                    <label class="field"><span>Personel grubu</span>
-                        <select id="bulkStaffGroup" name="group">
-                            <option value="all">Tüm personel</option>
-                            <option value="petrol">Sadece benzinlik</option>
-                            <option value="market">Sadece kalıcı market kadrosu</option>
-                        </select>
-                    </label>
-                    <label class="field"><span>Güncellenecek kural</span>
-                        <select id="bulkStaffField" name="field"></select>
-                    </label>
-                    <label class="field"><span>Uygulanacak değer</span>
-                        <select id="bulkStaffValue" name="value"></select>
-                    </label>
-                    <button class="button button-primary" type="submit">Gruba uygula</button>
-                </form>
-            </article>
+            <p class="staff-intro">Personel kartını açarak yalnız o kişiye ait profil bilgilerini, kuralları, izinleri ve geçmiş vardiyalarını yönetin.</p>
             <div class="staff-columns">
                 <article class="card">
                     <div class="card-heading"><div><p class="eyebrow">BENZİNLİK EKİBİ</p><h3>Benzinlik personeli</h3></div><span id="petrolCount" class="count">0</span></div>
@@ -165,7 +146,7 @@
                 <article class="card">
                     <div class="card-heading"><div><p class="eyebrow">BENZİNLİK</p><h3>Haftalık vardiya kuralları</h3></div></div>
                     <form id="ruleForm" class="form-stack">
-                        <label class="field"><span>Kural uygulanacak kişi</span><select name="staffId"><option value="">Tüm personel</option></select></label>
+                        <p class="profile-global-rule-note">Bu bölümde eklenen kurallar tüm benzinlik personeline uygulanır. Kişiye özel kurallar personel profilinden düzenlenir.</p>
                         <label class="field"><span>Vardiya kısıtı</span>
                             <select name="rule"><option value="morning">Sadece sabah</option><option value="evening">Sadece akşam</option><option value="night">Sadece gece</option><option value="no-night">Gece çalışamaz</option><option value="no-weekend-night">Hafta sonu gece çalışamaz</option><option value="no-monday">Pazartesi çalışamaz</option></select>
                         </label>
@@ -196,6 +177,10 @@
                 </ul>
             </article>
         </section>
+
+        <dialog id="staffProfileDialog" class="profile-dialog" aria-labelledby="staffProfileTitle">
+            <div id="staffProfileContent"></div>
+        </dialog>
 
         <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
     </main>

@@ -8,7 +8,8 @@ test('scheduler adapter maps staff, leave, fixed rests, skills and prior joint a
         petrolStaff: [
             { id: 'joker', name: 'JOKER', gender: 'M', active: false, skill: 'all', joker: true, marketSkill: 'day' },
             ...Array.from({ length: 7 }, (_, index) => ({
-                id: `fuel-${index}`, name: `Fuel ${index}`, gender: 'M', skill: 'day-evening'
+                id: `fuel-${index}`, name: `Fuel ${index}`, gender: 'M', skill: 'day-evening',
+                ...(index === 0 ? { leavePreference: 3, marketUsageLimit: 2 } : {})
             }))
         ],
         marketStaff: [
@@ -41,6 +42,8 @@ test('scheduler adapter maps staff, leave, fixed rests, skills and prior joint a
     assert.ok(input.market.temporary[0].annualLeave.includes('2026-12-13'));
     assert.equal(new Set(input.market.temporary[0].annualLeave).size, input.market.temporary[0].annualLeave.length);
     assert.ok(input.petrol.staff.find((person) => person.id === 'joker').marketSkills.includes('evening'));
+    assert.equal(input.petrol.staff.find((person) => person.id === 'fuel-0').weeklyRest, 3);
+    assert.equal(input.petrol.staff.find((person) => person.id === 'fuel-0').marketUsageLimit, 2);
     assert.equal(input.petrol.staff.find((person) => person.id === 'joker').preference, 'passive');
     assert.deepEqual(input.petrol.staff.find((person) => person.id === 'fuel-0').annualLeave,
         ['2026-12-14', '2026-12-15']);

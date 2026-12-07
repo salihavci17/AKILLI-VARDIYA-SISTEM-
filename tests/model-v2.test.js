@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fromLegacyData, normalizeState, toLegacySchedule, toLegacyStaff, updateStaffGroup } from '../src/model.mjs';
+import { fromLegacyData, getStaffHistory, normalizeState, toLegacySchedule, toLegacyStaff } from '../src/model.mjs';
 
 test('legacy petrol and market profiles migrate without losing Joker or leave preferences', () => {
     const state = fromLegacyData({
@@ -17,7 +17,7 @@ test('legacy petrol and market profiles migrate without losing Joker or leave pr
 
     assert.deepEqual(state.petrolStaff[0], {
         id: 'sinan', name: 'SİNAN', gender: 'M', active: false, skill: 'all',
-        joker: true, marketSkill: 'day'
+        joker: true, marketSkill: 'day', leavePreference: null, marketUsageLimit: null
     });
     assert.equal(state.marketStaff[0].skill, 'night');
     assert.equal(state.marketStaff[0].leavePreference, 2);
@@ -28,7 +28,8 @@ test('legacy petrol and market profiles migrate without losing Joker or leave pr
 test('new schema normalizes back to legacy-compatible profile records', () => {
     const state = normalizeState({
         petrolStaff: [{ id: 'staff-1', name: 'ÖZLEM', gender: 'F', active: true,
-            skill: 'day-evening', joker: true, marketSkill: 'both' }],
+            skill: 'day-evening', joker: true, marketSkill: 'both',
+            leavePreference: 2, marketUsageLimit: 3 }],
         jokerUsageLimit: 3,
         allowFemaleMarketSupport: false,
         marketStaff: [{ id: 'market-1', name: 'ONUR', gender: 'M', skill: 'both',
@@ -41,6 +42,8 @@ test('new schema normalizes back to legacy-compatible profile records', () => {
     assert.equal(legacy.allowFemaleMarketSupport, false);
     assert.equal(legacy.personeller[0].marketGorevli, true);
     assert.equal(legacy.personeller[0].yetkinlik, 'sabah_aksam');
+    assert.equal(legacy.personeller[0].izinTercihi, 2);
+    assert.equal(legacy.personeller[0].marketKullanimLimiti, 3);
     assert.equal(legacy.marketPersoneller[0].yetkinlik, 'ikisi_de');
 });
 
@@ -57,37 +60,48 @@ test('Joker settings default safely and round-trip through legacy cloud payloads
     assert.equal(legacy.allowFemaleMarketSupport, false);
 });
 
-test('bulk staff updates target the requested group and preserve unrelated fields', () => {
-    const state = normalizeState({
-        petrolStaff: [
-            { id: 'fuel-a', name: 'FUEL A', gender: 'M', active: true, skill: 'all', joker: false, marketSkill: 'both' },
-            { id: 'fuel-b', name: 'FUEL B', gender: 'F', active: false, skill: 'night', joker: true, marketSkill: 'night' }
-        ],
-        marketStaff: [
-            { id: 'market-a', name: 'MARKET A', gender: 'M', active: true, skill: 'both' },
-            { id: 'temp', name: 'TEMP', gender: 'F', active: true, skill: 'day', temporary: true }
-        ]
-    });
-
-    assert.equal(updateStaffGroup(state, 'all', 'active', 'false'), 4);
-    assert.ok([...state.petrolStaff, ...state.marketStaff].every(person => !person.active));
-    assert.equal(updateStaffGroup(state, 'all', 'marketSkill', 'night'), 4);
-    assert.ok(state.petrolStaff.every(person => person.marketSkill === 'night'));
-    assert.ok(state.marketStaff.every(person => person.skill === 'night'));
-    assert.equal(updateStaffGroup(state, 'market', 'leavePreference', '2'), 1);
-    assert.equal(state.marketStaff[0].leavePreference, 2);
-    assert.equal(state.marketStaff[1].leavePreference, null);
-    assert.equal(state.petrolStaff[0].joker, false);
-    assert.equal(state.marketStaff[0].gender, 'M');
-    assert.throws(() => updateStaffGroup(state, 'all', 'joker', 'true'), /Unsupported/);
-    assert.throws(() => updateStaffGroup(state, 'petrol', 'active', 'maybe'), /Invalid/);
-});
-
 test('legacy assigned leave days are not mistaken for fixed leave preferences', () => {
     const state = fromLegacyData({
         marketPersoneller: [{ isim: 'AYŞE', izinGunu: 3 }]
     });
     assert.equal(state.marketStaff[0].leavePreference, null);
+});
+
+test('staff profile history combines saved schedules, annual leave and legacy shift memory', () => {
+    const state = normalizeState({
+        petrolStaff: [{ id: 'fuel-a', name: 'AYŞE', gender: 'F' }],
+        marketStaff: [{ id: 'market-a', name: 'MARKET', gender: 'M', skill: 'both' }],
+        annualLeaves: [{ id: 'leave-a', staffId: 'fuel-a', start: '2026-12-08', end: '2026-12-08' }],
+        schedules: [{
+            startDate: '2026-12-07', weeks: 1, savedAt: 1,
+            petrol: [
+                { date: '2026-12-07', shifts: { night: ['fuel-a'] }, leave: [] },
+                { date: '2026-12-08', shifts: { morning: [], night: [] }, leave: ['fuel-a'] }
+            ],
+            market: [{ date: '2026-12-09', shifts: { night: ['market-a'], day: [], evening: [] }, leave: [] }]
+        }],
+        history: [{ tarih: '2026-12-06', personel: 'AYŞE', vardiya: 'gece' }]
+    });
+
+    assert.deepEqual(getStaffHistory(state, state.petrolStaff[0]), [
+        { date: '2026-12-08', service: 'Benzinlik', shift: '—', kind: 'Yıllık izin', period: '2026-12-07' },
+        { date: '2026-12-07', service: 'Benzinlik', shift: '00:00–08:00', kind: 'Vardiya', period: '2026-12-07' },
+        { date: '2026-12-06', service: 'Benzinlik', shift: '00:00–08:00', kind: 'Geçmiş kayıt', period: 'Önceki dönem' }
+    ]);
+});
+
+test('staff profile history does not duplicate shifts present in schedules and legacy memory', () => {
+    const state = normalizeState({
+        petrolStaff: [{ id: 'fuel-a', name: 'AYŞE', gender: 'F' }],
+        schedules: [{
+            startDate: '2026-12-07', weeks: 1,
+            petrol: [{ date: '2026-12-07', shifts: { night: ['fuel-a'] }, leave: [] }],
+            market: []
+        }],
+        history: [{ tarih: '2026-12-07', personel: 'AYŞE', vardiya: 'gece' }]
+    });
+
+    assert.equal(getStaffHistory(state, state.petrolStaff[0]).length, 1);
 });
 
 test('normalized schedules retain week boundaries and expose a numeric week count', () => {

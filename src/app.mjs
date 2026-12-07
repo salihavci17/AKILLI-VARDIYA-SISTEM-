@@ -1,45 +1,23 @@
 import { createStorage } from './storage.mjs';
-import { personId, updateStaffGroup } from './model.mjs';
+import { getStaffHistory, personId } from './model.mjs';
 import { validateJointSchedule } from './scheduler.mjs';
 import { buildSchedulerInput, toEngineSchedule, toStoredSchedule } from './scheduler-adapter.mjs';
 
 const $ = (selector) => document.querySelector(selector);
 const DAYS = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
-const BULK_FIELDS = {
-    all: [
-        ['active', 'Çalışma durumu'],
-        ['gender', 'Cinsiyet'],
-        ['marketSkill', 'Market vardiya yetkinliği']
-    ],
-    petrol: [
-        ['active', 'Çalışma durumu'],
-        ['gender', 'Cinsiyet'],
-        ['skill', 'Benzinlik vardiya yetkinliği'],
-        ['joker', 'Joker desteği'],
-        ['marketSkill', 'Market vardiya yetkinliği']
-    ],
-    market: [
-        ['active', 'Çalışma durumu'],
-        ['gender', 'Cinsiyet'],
-        ['skill', 'Market vardiya yetkinliği'],
-        ['leavePreference', 'Haftalık izin günü'],
-        ['leaveReturnDayShift', 'İzin dönüşü gündüz vardiyası']
-    ]
+const RULE_NAMES = {
+    morning: 'Sadece sabah',
+    evening: 'Sadece akşam',
+    night: 'Sadece gece',
+    'no-night': 'Gece çalışamaz',
+    'no-weekend-night': 'Hafta sonu gece çalışamaz',
+    'no-monday': 'Pazartesi çalışamaz'
 };
-const BULK_VALUES = {
-    active: [['true', 'Aktif'], ['false', 'Pasif']],
-    gender: [['M', 'Erkek'], ['F', 'Kadın']],
-    skill: [
-        ['all', 'Tüm vardiyalar'], ['day-evening', 'Sabah ve akşam'],
-        ['morning', 'Sadece sabah'], ['evening', 'Sadece akşam'], ['night', 'Sadece gece']
-    ],
-    marketSkill: [['both', 'Gece ve gündüz'], ['night', 'Sadece gece'], ['day', 'Sadece gündüz']],
-    joker: [['true', 'Joker yap'], ['false', 'Joker özelliğini kaldır']],
-    leavePreference: [['', 'Sistem seçsin'], ...DAYS.map((day, index) => [String(index), day])],
-    leaveReturnDayShift: [['true', 'Açık'], ['false', 'Kapalı']]
-};
+const RULE_OPTIONS = Object.entries(RULE_NAMES);
 const stateStore = createStorage();
 let state;
+let profilePersonId = null;
+let profileKind = null;
 let currentSchedule = null;
 let originalSchedule = null;
 let editing = false;
@@ -95,22 +73,6 @@ function canSupportMarket(person) {
     return person.joker || (state.allowFemaleMarketSupport && person.gender === 'F');
 }
 
-function renderBulkStaffFields() {
-    const group = $('#bulkStaffGroup').value;
-    const fields = BULK_FIELDS[group];
-    const currentField = $('#bulkStaffField').value;
-    const field = fields.some(([value]) => value === currentField) ? currentField : fields[0][0];
-    $('#bulkStaffField').innerHTML = fields
-        .map(([value, label]) => `<option value="${value}" ${value === field ? 'selected' : ''}>${label}</option>`)
-        .join('');
-    const values = BULK_VALUES[field];
-    const currentValue = $('#bulkStaffValue').value;
-    const selected = values.some(([value]) => value === currentValue) ? currentValue : values[0][0];
-    $('#bulkStaffValue').innerHTML = values
-        .map(([value, label]) => `<option value="${value}" ${value === selected ? 'selected' : ''}>${label}</option>`)
-        .join('');
-}
-
 function persist() {
     pendingSave = pendingSave.then(async () => {
         await stateStore.save(state);
@@ -127,69 +89,57 @@ function persist() {
 }
 
 function renderStaff() {
-    const skillSelect = (person, field, choices, label) => `<select data-field="${field}" aria-label="${escapeHtml(person.name)} ${label}">${choices.map(([value, name]) =>
-        `<option value="${value}" ${person[field] === value ? 'selected' : ''}>${name}</option>`).join('')}</select>`;
-    const marketSkills = [['both', 'Gece ve gündüz'], ['night', 'Sadece gece'], ['day', 'Sadece gündüz']];
     $('#allowFemaleMarketSupport').checked = state.allowFemaleMarketSupport;
     $('#jokerUsageLimit').value = String(state.jokerUsageLimit);
-    renderBulkStaffFields();
     $('#petrolCount').textContent = state.petrolStaff.length;
     $('#marketCount').textContent = state.marketStaff.length;
     $('#petrolStaffList').innerHTML = state.petrolStaff.length
-        ? state.petrolStaff.map((person) => `
-            <div class="staff-row" data-kind="petrol" data-id="${escapeHtml(person.id)}">
-                <div><strong>${escapeHtml(person.name)}</strong><small>${person.gender === 'F' ? 'Kadın' : 'Erkek'} · ${person.joker ? 'Joker' : person.gender === 'F' && state.allowFemaleMarketSupport ? 'Kadın destek' : 'Benzinlik'}</small></div>
-                <div class="staff-actions">
-                    <select data-field="active" aria-label="${escapeHtml(person.name)} çalışma durumu">
-                        <option value="true" ${person.active ? 'selected' : ''}>Aktif</option><option value="false" ${!person.active ? 'selected' : ''}>Pasif</option>
-                    </select>
-                    ${skillSelect(person, 'skill', [['all', 'Tüm vardiyalar'], ['day-evening', 'Sabah ve akşam'], ['morning', 'Sadece sabah'], ['evening', 'Sadece akşam'], ['night', 'Sadece gece']], 'vardiya yetkinliği')}
-                    <label class="compact-check" title="Joker"><input data-field="joker" type="checkbox" ${person.joker ? 'checked' : ''}> Joker</label>
-                    ${canSupportMarket(person) ? skillSelect(person, 'marketSkill', marketSkills, 'market yetkinliği') : ''}
-                    <button data-action="remove" type="button">Sil</button>
-                </div>
-            </div>`).join('')
+        ? state.petrolStaff.map((person) => renderStaffCard(person, 'petrol')).join('')
         : '<p class="empty-state">Henüz benzinlik personeli eklenmedi.</p>';
     $('#marketStaffList').innerHTML = state.marketStaff.length
-        ? state.marketStaff.map((person) => `
-            <div class="staff-row" data-kind="market" data-id="${escapeHtml(person.id)}">
-                <div><strong>${escapeHtml(person.name)}</strong><small>${person.temporary ? 'Geçici destek' : 'Kalıcı kadro'} · ${person.skill === 'both' ? 'Gece ve gündüz' : person.skill === 'night' ? 'Gece' : 'Gündüz'}</small></div>
-                <div class="staff-actions">
-                    <select data-field="active" aria-label="${escapeHtml(person.name)} çalışma durumu">
-                        <option value="true" ${person.active ? 'selected' : ''}>Aktif</option><option value="false" ${!person.active ? 'selected' : ''}>Pasif</option>
-                    </select>
-                    ${skillSelect(person, 'skill', marketSkills, 'vardiya yetkinliği')}
-                    ${person.temporary ? '' : `<select data-field="leavePreference" aria-label="${escapeHtml(person.name)} izin tercihi">
-                        <option value="" ${person.leavePreference == null ? 'selected' : ''}>Otomatik</option>
-                        ${DAYS.map((day, index) => `<option value="${index}" ${person.leavePreference === index ? 'selected' : ''}>${day}</option>`).join('')}
-                    </select>`}
-                    ${person.temporary ? `<label>Başlangıç <input type="date" data-field="from" value="${escapeHtml(person.from || '')}"></label>
-                        <label>Bitiş <input type="date" data-field="to" value="${escapeHtml(person.to || '')}"></label>` :
-                        `<label class="compact-check"><input data-field="leaveReturnDayShift" type="checkbox" ${person.leaveReturnDayShift ? 'checked' : ''}> İzin dönüşü gündüz</label>`}
-                    <button data-action="remove" type="button">Sil</button>
-                </div>
-            </div>`).join('')
+        ? state.marketStaff.map((person) => renderStaffCard(person, 'market')).join('')
         : '<p class="empty-state">Henüz market personeli eklenmedi.</p>';
 
     const options = [...state.petrolStaff, ...state.marketStaff]
         .map((person) => `<option value="${escapeHtml(person.id)}">${escapeHtml(person.name)}</option>`).join('');
     $('#leaveForm [name="staffId"]').innerHTML = `<option value="">Personel seçin</option>${options}`;
-    $('#ruleForm [name="staffId"]').innerHTML = `<option value="">Tüm personel</option>${
-        state.petrolStaff.map((person) => `<option value="${escapeHtml(person.id)}">${escapeHtml(person.name)}</option>`).join('')
-    }`;
     renderRulesAndLeaves();
     refreshGenerateButton();
 }
 
+function renderStaffCard(person, kind) {
+    const petrol = kind === 'petrol';
+    const subtitle = petrol
+        ? `${person.gender === 'F' ? 'Kadın' : 'Erkek'} · ${person.skill === 'all' ? 'Tüm vardiyalar'
+            : person.skill === 'day-evening' ? 'Sabah + akşam'
+                : person.skill === 'morning' ? 'Sadece sabah'
+                    : person.skill === 'evening' ? 'Sadece akşam' : 'Sadece gece'}`
+        : `${person.temporary ? 'Geçici destek' : 'Kalıcı kadro'} · ${
+            person.skill === 'both' ? 'Gece + gündüz' : person.skill === 'night' ? 'Sadece gece' : 'Sadece gündüz'}`;
+    const badges = [
+        `<span class="profile-badge ${person.active ? 'is-active' : 'is-passive'}">${person.active ? 'Aktif' : 'Pasif'}</span>`,
+        petrol && person.joker ? '<span class="profile-badge is-joker">Joker</span>' : '',
+        petrol && !person.joker && person.gender === 'F' && state.allowFemaleMarketSupport
+            ? '<span class="profile-badge is-support">Market destek</span>' : ''
+    ].filter(Boolean).join('');
+    return `<article class="staff-card ${kind === 'market' ? 'is-market' : 'is-petrol'}" data-kind="${kind}" data-id="${escapeHtml(person.id)}">
+        <div class="staff-card-top">
+            <span class="staff-avatar" aria-hidden="true">${escapeHtml(person.name.trim().slice(0, 1).toLocaleUpperCase('tr-TR'))}</span>
+            <span class="staff-card-summary"><strong>${escapeHtml(person.name)}</strong><small>${escapeHtml(subtitle)}</small></span>
+            <span class="staff-card-badges">${badges}</span>
+        </div>
+        <div class="staff-card-actions">
+            <button class="button button-profile" data-action="profile-open" type="button">Profili düzenle</button>
+            <button class="button button-delete" data-action="remove" type="button" aria-label="${escapeHtml(person.name)} personelini sil">Sil</button>
+        </div>
+    </article>`;
+}
+
 function renderRulesAndLeaves() {
-    const ruleNames = {
-        morning: 'Sadece sabah', evening: 'Sadece akşam', night: 'Sadece gece',
-        'no-night': 'Gece çalışamaz', 'no-weekend-night': 'Hafta sonu gece çalışamaz',
-        'no-monday': 'Pazartesi çalışamaz'
-    };
-    $('#ruleList').innerHTML = state.petrolRules.length
-        ? state.petrolRules.map((rule) => `<div class="staff-row" data-rule-id="${escapeHtml(rule.id)}">
-            <div><strong>${escapeHtml(ruleNames[rule.rule] || rule.rule)}</strong><small>${rule.staffId ? escapeHtml(staffForId(rule.staffId).name) : 'Tüm personel'}</small></div>
+    const generalRules = state.petrolRules.filter((rule) => rule.scope === 'all');
+    $('#ruleList').innerHTML = generalRules.length
+        ? generalRules.map((rule) => `<div class="staff-row" data-rule-id="${escapeHtml(rule.id)}">
+            <div><strong>${escapeHtml(RULE_NAMES[rule.rule] || rule.rule)}</strong><small>Tüm benzinlik personeli</small></div>
             <button data-action="remove-rule" type="button">Sil</button>
         </div>`).join('')
         : '<p class="empty-state">Özel kural yok. Temel dinlenme ve yetkinlik kuralları her zaman uygulanır.</p>';
@@ -199,6 +149,125 @@ function renderRulesAndLeaves() {
             <button data-action="remove-leave" type="button">Sil</button>
         </div>`).join('')
         : '<p class="empty-state">Kayıtlı yıllık izin yok.</p>';
+}
+
+function profilePerson() {
+    const list = profileKind === 'petrol' ? state.petrolStaff : state.marketStaff;
+    return list.find((person) => person.id === profilePersonId);
+}
+
+function renderProfileRules(person) {
+    const rules = state.petrolRules.filter((rule) => rule.scope === 'staff' && rule.staffId === person.id);
+    $('#profileRuleList').innerHTML = rules.length
+        ? rules.map((rule) => `<div class="profile-list-item">
+            <span>${escapeHtml(RULE_NAMES[rule.rule] || rule.rule)}</span>
+            <button type="button" class="profile-remove" data-action="profile-rule-remove" data-rule-id="${escapeHtml(rule.id)}" aria-label="Kuralı kaldır">Kaldır</button>
+        </div>`).join('')
+        : '<p class="profile-empty">Bu personel için özel vardiya kuralı yok.</p>';
+}
+
+function renderProfileLeaves(person) {
+    const leaves = state.annualLeaves.filter((leave) => leave.staffId === person.id);
+    $('#profileLeaveList').innerHTML = leaves.length
+        ? leaves.map((leave) => `<div class="profile-list-item">
+            <span>${escapeHtml(leave.start)} – ${escapeHtml(leave.end)}</span>
+            <button type="button" class="profile-remove" data-action="profile-leave-remove" data-leave-id="${escapeHtml(leave.id)}" aria-label="Yıllık izni kaldır">Kaldır</button>
+        </div>`).join('')
+        : '<p class="profile-empty">Kayıtlı yıllık izin yok.</p>';
+}
+
+function renderStaffProfile() {
+    const person = profilePerson();
+    if (!person) {
+        $('#staffProfileDialog').close();
+        return;
+    }
+    const petrol = profileKind === 'petrol';
+    const history = getStaffHistory(state, person);
+    const shifts = history.filter((entry) => entry.kind === 'Vardiya' || entry.kind === 'Geçmiş kayıt').length;
+    const skillOptions = petrol
+        ? [['all', 'Tüm vardiyalar'], ['day-evening', 'Sabah ve akşam'], ['morning', 'Sadece sabah'], ['evening', 'Sadece akşam'], ['night', 'Sadece gece']]
+        : [['both', 'Gece ve gündüz'], ['night', 'Sadece gece'], ['day', 'Sadece gündüz']];
+    const selectOptions = (options, selected) => options.map(([value, label]) =>
+        `<option value="${value}" ${String(selected ?? '') === String(value) ? 'selected' : ''}>${label}</option>`).join('');
+    const historyRows = history.map((entry) => `<div class="history-row">
+        <time datetime="${escapeHtml(entry.date)}">${escapeHtml(entry.date)}</time>
+        <span class="history-service ${entry.service === 'Market' ? 'is-market' : ''}">${entry.service}</span>
+        <span>${escapeHtml(entry.shift)}</span>
+        <span class="history-kind">${escapeHtml(entry.kind)}</span>
+    </div>`).join('');
+    const lastShift = history.find((entry) => entry.kind === 'Vardiya' || entry.kind === 'Geçmiş kayıt');
+    $('#staffProfileContent').innerHTML = `
+        <header class="profile-header">
+            <div class="profile-heading">
+                <span class="staff-avatar">${escapeHtml(person.name.trim().slice(0, 1).toLocaleUpperCase('tr-TR'))}</span>
+                <div><p class="eyebrow">${petrol ? 'BENZİNLİK PERSONELİ' : 'MARKET PERSONELİ'}</p>
+                    <h2 id="staffProfileTitle">${escapeHtml(person.name)}</h2>
+                    <small>${person.active ? 'Aktif personel' : 'Pasif personel'} · ${shifts} vardiya kaydı${lastShift ? ` · Son vardiya ${escapeHtml(lastShift.date)}` : ''}</small>
+                </div>
+            </div>
+            <button class="profile-close" type="button" data-action="profile-close" aria-label="Profili kapat">×</button>
+        </header>
+        <form id="staffProfileForm" data-kind="${profileKind}" class="profile-form">
+            <section class="profile-section">
+                <h3>👤 Personel bilgileri ve yetkinlik</h3>
+                <div class="profile-fields">
+                    <label class="field"><span>Ad soyad</span><input name="name" value="${escapeHtml(person.name)}" maxlength="80" required></label>
+                    <label class="field"><span>Cinsiyet</span><select name="gender">${selectOptions([['M', 'Erkek'], ['F', 'Kadın']], person.gender)}</select></label>
+                    <label class="field"><span>Çalışma durumu</span><select name="active">${selectOptions([['true', 'Aktif'], ['false', 'Pasif']], String(person.active))}</select></label>
+                    <label class="field"><span>${petrol ? 'Benzinlik vardiya yetkinliği' : 'Market vardiya yetkinliği'}</span><select name="skill">${selectOptions(skillOptions, person.skill)}</select></label>
+                    ${petrol ? `
+                        <label class="check-field profile-check"><input name="joker" type="checkbox" ${person.joker ? 'checked' : ''}><span>Joker olarak markette görev alabilir</span></label>
+                        <label class="field"><span>Market desteği yetkinliği</span><select name="marketSkill">${selectOptions([['both', 'Gece ve gündüz'], ['night', 'Sadece gece'], ['day', 'Sadece gündüz']], person.marketSkill)}</select></label>
+                        <label class="field"><span>Haftalık sabit izin tercihi</span><select name="leavePreference">${selectOptions([['', 'Sistem seçsin'], ...DAYS.map((day, index) => [String(index), day])], person.leavePreference)}</select></label>
+                        <label class="field"><span>Kişiye özel dönemlik market destek sınırı</span><input name="marketUsageLimit" type="number" min="1" max="84" placeholder="Genel ayarı kullan (${state.jokerUsageLimit})" value="${escapeHtml(person.marketUsageLimit ?? '')}"></label>
+                        <p class="profile-hint">Kadın personel, Joker seçili olmasa da genel market destek ayarı açıksa destek olabilir.</p>
+                    ` : `
+                        <label class="field"><span>Kadro türü</span><select name="temporary">${selectOptions([['false', 'Kalıcı kadro'], ['true', 'Geçici destek']], String(person.temporary))}</select></label>
+                        <label class="field"><span>Haftalık izin tercihi</span><select name="leavePreference">${selectOptions([['', 'Sistem seçsin'], ...DAYS.map((day, index) => [String(index), day])], person.leavePreference)}</select></label>
+                        <label class="check-field profile-check"><input name="leaveReturnDayShift" type="checkbox" ${person.leaveReturnDayShift ? 'checked' : ''}><span>İzin dönüşü gündüz vardiyasına izin ver</span></label>
+                        <label class="field"><span>Geçici destek başlangıcı</span><input name="from" type="date" value="${escapeHtml(person.from || '')}"></label>
+                        <label class="field"><span>Geçici destek bitişi</span><input name="to" type="date" value="${escapeHtml(person.to || '')}"></label>
+                    `}
+                </div>
+                <div class="profile-actions"><button class="button button-primary" type="submit">Profil değişikliklerini kaydet</button></div>
+            </section>
+        </form>
+        <div class="profile-columns">
+            <section class="profile-section">
+                <h3>📌 Bu personelin vardiya kuralları</h3>
+                <p class="profile-hint">Bu kurallar yalnız ${escapeHtml(person.name)} için geçerlidir.</p>
+                <div class="profile-add-row"><select id="profileRuleSelect" aria-label="Eklenecek personel kuralı">${selectOptions(RULE_OPTIONS, RULE_OPTIONS[0][0])}</select>
+                    <button class="button button-profile" type="button" data-action="profile-rule-add">Kural ekle</button></div>
+                <div id="profileRuleList" class="profile-list"></div>
+            </section>
+            <section class="profile-section">
+                <h3>🏖️ Yıllık izinleri</h3>
+                <div class="profile-add-row profile-date-row">
+                    <label class="field"><span>Başlangıç</span><input id="profileLeaveStart" type="date"></label>
+                    <label class="field"><span>Bitiş</span><input id="profileLeaveEnd" type="date"></label>
+                    <button class="button button-profile" type="button" data-action="profile-leave-add">İzin ekle</button>
+                </div>
+                <div id="profileLeaveList" class="profile-list"></div>
+            </section>
+        </div>
+        <details class="profile-section profile-history" open>
+            <summary>🗓️ Vardiya ve izin geçmişi <span>${history.length} kayıt</span></summary>
+            <p class="profile-hint">Kaydedilmiş çizelgeler ve eski vardiya hafızasındaki kayıtlar gösterilir.</p>
+            ${historyRows ? `<div class="history-list">${historyRows}</div>` : '<p class="profile-empty">Bu personel için geçmiş kayıt bulunamadı.</p>'}
+        </details>`;
+    renderProfileRules(person);
+    renderProfileLeaves(person);
+}
+
+function openStaffProfile(event) {
+    const button = event.target.closest('[data-action="profile-open"]');
+    if (!button) return;
+    const card = button.closest('.staff-card');
+    profileKind = card.dataset.kind;
+    profilePersonId = card.dataset.id;
+    renderStaffProfile();
+    $('#staffProfileDialog').showModal();
 }
 
 function refreshGenerateButton() {
@@ -376,37 +445,143 @@ function addMarketStaff(form) {
     void persist();
 }
 
-function onStaffListChange(event) {
-    const row = event.target.closest('.staff-row');
-    if (!row || !event.target.dataset.field) return;
-    const list = row.dataset.kind === 'petrol' ? state.petrolStaff : state.marketStaff;
-    const person = list.find((entry) => entry.id === row.dataset.id);
+function saveStaffProfile(event) {
+    event.preventDefault();
+    const person = profilePerson();
     if (!person) return;
-    const { field } = event.target.dataset;
-    if (field === 'active') person.active = event.target.value === 'true';
-    else if (field === 'joker') person.joker = event.target.checked;
-    else if (field === 'leavePreference') person.leavePreference = event.target.value === '' ? null : Number(event.target.value);
-    else if (field === 'leaveReturnDayShift') person.leaveReturnDayShift = event.target.checked;
-    else if (field === 'skill' || field === 'marketSkill') person[field] = event.target.value;
-    else if (field === 'from' || field === 'to') {
-        const value = event.target.value;
-        if (!value || (field === 'from' && value > person.to) || (field === 'to' && value < person.from)) {
-            showToast('Geçerli bir geçici çalışma tarih aralığı girin.', 'error');
-            renderStaff();
-            return;
-        }
-        person[field] = value;
+    const fields = new FormData(event.target);
+    const name = String(fields.get('name') || '').trim();
+    const duplicate = [...state.petrolStaff, ...state.marketStaff].some((entry) =>
+        entry.id !== person.id && entry.name.toLocaleLowerCase('tr-TR') === name.toLocaleLowerCase('tr-TR'));
+    if (!name || duplicate) {
+        showToast('Personel adı boş olamaz veya başka bir personelde kullanılmaktadır.', 'error');
+        return;
+    }
+
+    const temporary = profileKind === 'market' && fields.get('temporary') === 'true';
+    const from = profileKind === 'market' ? fields.get('from') || null : null;
+    const to = profileKind === 'market' ? fields.get('to') || null : null;
+    if (temporary && (!from || !to || from > to)) {
+        showToast('Geçici personel için geçerli başlangıç ve bitiş tarihleri girin.', 'error');
+        return;
+    }
+
+    const leavePreference = fields.get('leavePreference') || '';
+    const usageLimit = fields.get('marketUsageLimit') || '';
+    if (profileKind === 'petrol' && leavePreference !== '' && !/^[0-6]$/.test(leavePreference)) {
+        showToast('Haftalık izin tercihi listeden seçilmelidir.', 'error');
+        return;
+    }
+    if (profileKind === 'petrol' && usageLimit !== '' &&
+        (!/^\d+$/.test(usageLimit) || Number(usageLimit) < 1 || Number(usageLimit) > 84)) {
+        showToast('Kişiye özel market destek sınırı 1 ile 84 arasında tam sayı olmalıdır.', 'error');
+        return;
+    }
+
+    const oldName = person.name;
+    person.name = name;
+    person.gender = fields.get('gender');
+    person.active = fields.get('active') === 'true';
+    person.skill = fields.get('skill');
+    if (profileKind === 'petrol') {
+        person.leavePreference = leavePreference === '' ? null : Number(leavePreference);
+        person.marketUsageLimit = usageLimit === '' ? null : Number(usageLimit);
+        person.joker = fields.get('joker') === 'on';
+        person.marketSkill = fields.get('marketSkill');
+    } else {
+        person.temporary = temporary;
+        person.from = from;
+        person.to = to;
+        person.leavePreference = fields.get('leavePreference') === ''
+            ? null : Number(fields.get('leavePreference'));
+        person.leaveReturnDayShift = fields.get('leaveReturnDayShift') === 'on';
+    }
+    for (const entry of state.history) {
+        if (entry.personel === oldName) entry.personel = name;
+        if (entry.name === oldName) entry.name = name;
     }
     renderStaff();
+    renderStaffProfile();
+    void persist();
+    showToast(`${name} profil bilgileri güncellendi.`);
+}
+
+function addProfileRule() {
+    const person = profilePerson();
+    if (!person) return;
+    const rule = $('#profileRuleSelect').value;
+    if (state.petrolRules.some((entry) =>
+        entry.scope === 'staff' && entry.staffId === person.id && entry.rule === rule)) {
+        showToast('Bu kural personelin profilinde zaten kayıtlı.', 'warning');
+        return;
+    }
+    const id = `staff:${person.id}:${rule}`;
+    state.petrolRules.push({ id, scope: 'staff', staffId: person.id, rule });
+    renderProfileRules(person);
+    renderRulesAndLeaves();
     void persist();
 }
 
+function addProfileLeave() {
+    const person = profilePerson();
+    if (!person) return;
+    const start = $('#profileLeaveStart').value;
+    const end = $('#profileLeaveEnd').value;
+    if (!start || !end || start > end) {
+        showToast('Yıllık izin için geçerli başlangıç ve bitiş tarihleri girin.', 'error');
+        return;
+    }
+    const duplicate = state.annualLeaves.some((leave) =>
+        leave.staffId === person.id && leave.start === start && leave.end === end);
+    if (duplicate) {
+        showToast('Bu yıllık izin profilde zaten kayıtlı.', 'warning');
+        return;
+    }
+    state.annualLeaves.push({ id: crypto.randomUUID(), staffId: person.id, start, end });
+    renderProfileLeaves(person);
+    renderRulesAndLeaves();
+    $('#profileLeaveStart').value = '';
+    $('#profileLeaveEnd').value = '';
+    void persist();
+}
+
+function onStaffProfileClick(event) {
+    const button = event.target.closest('[data-action]');
+    if (!button) return;
+    const person = profilePerson();
+    if (button.dataset.action === 'profile-close') {
+        $('#staffProfileDialog').close();
+    } else if (button.dataset.action === 'profile-rule-add') {
+        addProfileRule();
+    } else if (button.dataset.action === 'profile-rule-remove' && person) {
+        state.petrolRules = state.petrolRules.filter((rule) =>
+            !(rule.scope === 'staff' && rule.staffId === person.id && rule.id === button.dataset.ruleId));
+        renderProfileRules(person);
+        renderRulesAndLeaves();
+        void persist();
+    } else if (button.dataset.action === 'profile-leave-add') {
+        addProfileLeave();
+    } else if (button.dataset.action === 'profile-leave-remove' && person) {
+        state.annualLeaves = state.annualLeaves.filter((leave) =>
+            !(leave.staffId === person.id && leave.id === button.dataset.leaveId));
+        renderProfileLeaves(person);
+        renderRulesAndLeaves();
+        void persist();
+    }
+}
+
 function onStaffListClick(event) {
+    const profileButton = event.target.closest('[data-action="profile-open"]');
+    if (profileButton) {
+        openStaffProfile(event);
+        return;
+    }
     const button = event.target.closest('[data-action="remove"]');
     if (!button) return;
-    const row = button.closest('.staff-row');
-    const list = row.dataset.kind === 'petrol' ? state.petrolStaff : state.marketStaff;
-    const person = list.find((entry) => entry.id === row.dataset.id);
+    const card = button.closest('.staff-card');
+    if (!card) return;
+    const list = card.dataset.kind === 'petrol' ? state.petrolStaff : state.marketStaff;
+    const person = list.find((entry) => entry.id === card.dataset.id);
     if (!person || !confirm(`${person.name} personeli kadrodan silinsin mi?`)) return;
     list.splice(list.indexOf(person), 1);
     state.annualLeaves = state.annualLeaves.filter((leave) => leave.staffId !== person.id);
@@ -417,7 +592,7 @@ function onStaffListClick(event) {
 
 function addRule(form) {
     const fields = new FormData(form);
-    const staffId = fields.get('staffId') || null;
+    const staffId = null;
     const rule = fields.get('rule');
     const id = `${staffId || 'all'}:${rule}`;
     if (state.petrolRules.some((entry) => entry.id === id)) return;
@@ -439,29 +614,6 @@ function addLeave(form) {
     form.reset();
     renderRulesAndLeaves();
     void persist();
-}
-
-function applyBulkStaffUpdate(event) {
-    event.preventDefault();
-    const fields = new FormData(event.currentTarget);
-    const group = fields.get('group');
-    const field = fields.get('field');
-    const value = fields.get('value');
-    const count = group === 'all'
-        ? state.petrolStaff.length + state.marketStaff.length
-        : group === 'petrol' ? state.petrolStaff.length
-            : state.marketStaff.filter((person) => !person.temporary).length;
-    if (!count) {
-        showToast('Bu grupta güncellenecek personel bulunmuyor.', 'error');
-        return;
-    }
-    if (!confirm(`${count} personelin seçilen "${$('#bulkStaffField').selectedOptions[0].textContent}" kuralı güncellensin mi?`)) {
-        return;
-    }
-    const updated = updateStaffGroup(state, group, field, value);
-    renderStaff();
-    void persist();
-    showToast(`${updated} personelin seçilen kuralı güncellendi.`);
 }
 
 function runGeneration() {
@@ -723,9 +875,6 @@ function addEventListeners() {
     document.querySelectorAll('.tab').forEach((button) => button.addEventListener('click', () => tabTo(button.dataset.tab)));
     $('#petrolStaffForm').addEventListener('submit', (event) => { event.preventDefault(); addPetrolStaff(event.currentTarget); });
     $('#marketStaffForm').addEventListener('submit', (event) => { event.preventDefault(); addMarketStaff(event.currentTarget); });
-    $('#bulkStaffGroup').addEventListener('change', renderBulkStaffFields);
-    $('#bulkStaffField').addEventListener('change', renderBulkStaffFields);
-    $('#bulkStaffForm').addEventListener('submit', applyBulkStaffUpdate);
     $('#marketStaffForm [name="temporary"]').addEventListener('change', (event) => {
         $('.temporary-dates').hidden = event.target.value !== 'true';
     });
@@ -744,10 +893,12 @@ function addEventListeners() {
         state.jokerUsageLimit = limit;
         void persist();
     });
-    $('#petrolStaffList').addEventListener('change', onStaffListChange);
-    $('#marketStaffList').addEventListener('change', onStaffListChange);
     $('#petrolStaffList').addEventListener('click', onStaffListClick);
     $('#marketStaffList').addEventListener('click', onStaffListClick);
+    $('#staffProfileContent').addEventListener('click', onStaffProfileClick);
+    $('#staffProfileContent').addEventListener('submit', (event) => {
+        if (event.target.id === 'staffProfileForm') saveStaffProfile(event);
+    });
     $('#ruleForm').addEventListener('submit', (event) => { event.preventDefault(); addRule(event.currentTarget); });
     $('#leaveForm').addEventListener('submit', (event) => { event.preventDefault(); addLeave(event.currentTarget); });
     $('#ruleList').addEventListener('click', (event) => {

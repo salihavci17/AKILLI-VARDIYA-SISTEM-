@@ -9,7 +9,8 @@
  *   limits?: {maxNodes, maxMs}}.
  *
  * Person: {id: string, gender?: "M"|"F", skills?: Shift[],
- *   marketSkills?: Shift[], joker?: boolean, preference?: "active"|"passive",
+ *   marketSkills?: Shift[], joker?: boolean, marketUsageLimit?: 1..84,
+ *   preference?: "active"|"passive",
  *   annualLeave?: string[], weeklyRest?: 0..6 | {[weekStart]: date},
  *   availableDates?: string[], from?: date, to?: date}.
  * Temporary market workers may use an inclusive from/to range, an explicit
@@ -121,6 +122,9 @@ export function validateScheduleInput(input) {
       }
       if (p.preference !== undefined && !['active', 'passive'].includes(p.preference)) add(`${p.id}: invalid preference.`);
       if (p.joker !== undefined && typeof p.joker !== 'boolean') add(`${p.id}: joker must be boolean.`);
+      if (p.marketUsageLimit !== undefined &&
+          (!Number.isInteger(p.marketUsageLimit) || p.marketUsageLimit < 1 || p.marketUsageLimit > 84))
+        add(`${p.id}: marketUsageLimit must be an integer from 1 to 84.`);
       if (p.leaveReturnDayShift !== undefined && typeof p.leaveReturnDayShift !== 'boolean') add(`${p.id}: leaveReturnDayShift must be boolean.`);
     }
   }
@@ -174,9 +178,10 @@ async function solve(input, options) {
   const byId = new Map(all.map(p => [p.id, p]));
   const previous = new Map(), borrowedCounts = new Map(), work = new Map(all.map(p => [p.id, 0]));
   const jokerUsageLimit = Math.min(input.jokerUsageLimit ?? 1, input.days);
+  const usageLimitFor = p => Math.min(p.marketUsageLimit ?? jokerUsageLimit, input.days);
   const allowFemaleMarketSupport = input.allowFemaleMarketSupport !== false;
-  const marketSupport = p => p.joker === true ||
-    (allowFemaleMarketSupport && petrolIds.has(p.id) && p.gender === 'F');
+  const marketSupport = p => petrolIds.has(p.id) &&
+    (p.joker === true || (allowFemaleMarketSupport && p.gender === 'F'));
   const days = dates.map(date => ({date, market: {night: null, morning: null, evening: null, weeklyRest: [], annualLeave: []},
     petrol: {night: [], morning: [], evening: [], early: [], late: [], weeklyRest: [], annualLeave: []}}));
   let stop = null, best = null, deepest = -1, currentDay = 0;
@@ -242,7 +247,7 @@ async function solve(input, options) {
         .filter(day => !annual(p, day) && BASE.some(shift => eligible(p, shift, true, day))).length;
       availableDays += Math.min(6, eligibleDays);
     }
-    marketCapacity += Math.min(jokerUsageLimit, availableDays);
+    marketCapacity += Math.min(usageLimitFor(p), availableDays);
   }
   if (marketCapacity < marketDemand) {
     return {ok: false, failure: failure('market_loan_capacity', dates[0], marketDemand, marketCapacity,
@@ -375,9 +380,12 @@ async function solve(input, options) {
             const candidates = [
               ...temporary.filter(p => !annual(p, future) && (!shift ? BASE.some(s => eligible(p, s, true, future)) : eligible(p, shift, true, future)))
                 .map(p => `temporary:${future}:${p.id}`),
-              ...petrol.filter(p => marketSupport(p) && (borrowedCounts.get(p.id) ?? 0) < jokerUsageLimit && leave.get(p.id) !== future &&
+              ...petrol.filter(p => marketSupport(p) && (borrowedCounts.get(p.id) ?? 0) < usageLimitFor(p) && leave.get(p.id) !== future &&
                 !annual(p, future) && (!shift ? BASE.some(s => eligible(p, s, true, future)) : eligible(p, shift, true, future)))
-                .map(p => `joker:${p.id}${jokerUsageLimit === 1 ? '' : `:${future}`}`)
+                .flatMap(p => Array.from(
+                  {length: usageLimitFor(p) - (borrowedCounts.get(p.id) ?? 0)},
+                  (_, index) => `joker:${p.id}:${index}`
+                ))
             ];
             demands.push(candidates);
           }
@@ -410,7 +418,7 @@ async function solve(input, options) {
         let selected, domain;
         for (const shift of marketSlots) {
           const possible = pool.filter(p => !used.has(p.id) && !annual(p, d) && leave.get(p.id) !== d &&
-            work.get(p.id) < 6 && (!marketSupport(p) || (borrowedCounts.get(p.id) ?? 0) < jokerUsageLimit) &&
+            work.get(p.id) < 6 && (!marketSupport(p) || (borrowedCounts.get(p.id) ?? 0) < usageLimitFor(p)) &&
             (eligible(p, shift, true, d) || (p.leaveReturnDayShift && shift !== 'night' && d > 0 &&
               (days[d - 1].market.weeklyRest.includes(p.id) || days[d - 1].market.annualLeave.includes(p.id)) &&
               ruleAllows(rules, p.id, dates[d], shift, petrolIds))) && compatible(p, d, shift));
@@ -622,9 +630,10 @@ export function validateJointSchedule(input, schedule) {
   const marketIds = new Set(permanent.map(p => p.id)), tempIds = new Set(temporary.map(p => p.id));
   const petrolIds = new Set(petrol.map(p => p.id)), borrowedCounts = new Map();
   const jokerUsageLimit = Math.min(input.jokerUsageLimit ?? 1, input.days);
+  const usageLimitFor = person => Math.min(person.marketUsageLimit ?? jokerUsageLimit, input.days);
   const allowFemaleMarketSupport = input.allowFemaleMarketSupport !== false;
-  const marketSupport = person => person.joker === true ||
-    (allowFemaleMarketSupport && petrolIds.has(person.id) && person.gender === 'F');
+  const marketSupport = person => petrolIds.has(person.id) &&
+    (person.joker === true || (allowFemaleMarketSupport && person.gender === 'F'));
   const prior = new Map(), restCounts = new Map(), workCounts = new Map();
   for (const shift of input.previousShifts ?? []) {
     const time = Date.parse(shift.date + 'T00:00:00Z'), old = prior.get(shift.id);
@@ -696,8 +705,8 @@ export function validateJointSchedule(input, schedule) {
           if (petrolIds.has(id) && marketSupport(person)) {
             const uses = (borrowedCounts.get(id) ?? 0) + 1;
             borrowedCounts.set(id, uses);
-            if (uses > jokerUsageLimit)
-              add('joker_limit', date, `${id} is used ${uses} times; the period limit is ${jokerUsageLimit}.`, fix, jokerUsageLimit, uses);
+            if (uses > usageLimitFor(person))
+              add('joker_limit', date, `${id} is used ${uses} times; the period limit is ${usageLimitFor(person)}.`, fix, usageLimitFor(person), uses);
           }
         } else if (!petrolIds.has(id)) add('petrol_eligibility', date, `${id} cannot work in petrol.`, fix);
         if (annual(person, date) || marketLeave.has(id) || petrolLeave.has(id))

@@ -21,13 +21,15 @@ test('legacy single-page cards expose the V2 planner rather than the old schedul
     assert.match(styles, /#staffPanel\s*\{\s*order:\s*2/);
     assert.match(styles, /#schedulePanel\s*\{\s*order:\s*4/);
     assert.match(page, /value="12">12 hafta/);
-    assert.match(page, /Kadın benzinlik personeli ek market desteği olarak kullanılabilir/);
+    assert.match(page, /Profilinde ayrıca seçilen kadın personeller market desteği olabilir/);
     assert.match(app, /navigator\.share/);
     assert.match(app, /https:\/\/wa\.me\/\?text=/);
     assert.match(app, /count\.weekend\+\+/);
     assert.match(app, /openStaffProfile/);
     assert.match(app, /getStaffHistory\(state, person\)/);
     assert.match(app, /profile-rule-add/);
+    assert.match(page, /name="marketSupport"/);
+    assert.match(app, /person\.marketSupport/);
 });
 
 test('draft edits include weekly leave and remain subject to joint validation at save', () => {

@@ -150,6 +150,7 @@ export function normalizeState(raw = {}) {
         active: p.active ?? p.aktif !== false,
         skill: normalizeSkill(p.skill ?? p.yetkinlik),
         joker: p.joker === true || p.marketGorevli === true,
+        marketSupport: p.marketSupport === true || p.kadinMarketDestek === true,
         marketSkill: normalizeSkill(p.marketSkill ?? p.marketYetkinlik, true),
         leavePreference: Number.isInteger(p.leavePreference) ? p.leavePreference
             : Number.isInteger(p.izinTercihi) ? p.izinTercihi : null,
@@ -233,6 +234,7 @@ export function toLegacyStaff(state) {
                 evening: 'sadece_aksam', night: 'sadece_gece' })[p.skill] || 'hepsi',
             joker: p.joker,
             marketGorevli: p.joker,
+            kadinMarketDestek: p.marketSupport === true,
             marketYetkinlik: ({ both: 'ikisi_de', day: 'sadece_gunduz', night: 'sadece_gece' })[p.marketSkill] || 'ikisi_de',
             izinTercihi: p.leavePreference ?? null,
             marketKullanimLimiti: p.marketUsageLimit ?? null

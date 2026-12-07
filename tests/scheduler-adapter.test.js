@@ -7,6 +7,7 @@ test('scheduler adapter maps staff, leave, fixed rests, skills and prior joint a
     const state = normalizeState({
         petrolStaff: [
             { id: 'joker', name: 'JOKER', gender: 'M', active: false, skill: 'all', joker: true, marketSkill: 'day' },
+            { id: 'support', name: 'SUPPORT', gender: 'F', marketSupport: true, marketSkill: 'night' },
             ...Array.from({ length: 7 }, (_, index) => ({
                 id: `fuel-${index}`, name: `Fuel ${index}`, gender: 'M', skill: 'day-evening',
                 ...(index === 0 ? { leavePreference: 3, marketUsageLimit: 2 } : {})
@@ -42,6 +43,7 @@ test('scheduler adapter maps staff, leave, fixed rests, skills and prior joint a
     assert.ok(input.market.temporary[0].annualLeave.includes('2026-12-13'));
     assert.equal(new Set(input.market.temporary[0].annualLeave).size, input.market.temporary[0].annualLeave.length);
     assert.ok(input.petrol.staff.find((person) => person.id === 'joker').marketSkills.includes('evening'));
+    assert.equal(input.petrol.staff.find((person) => person.id === 'support').marketSupport, true);
     assert.equal(input.petrol.staff.find((person) => person.id === 'fuel-0').weeklyRest, 3);
     assert.equal(input.petrol.staff.find((person) => person.id === 'fuel-0').marketUsageLimit, 2);
     assert.equal(input.petrol.staff.find((person) => person.id === 'joker').preference, 'passive');

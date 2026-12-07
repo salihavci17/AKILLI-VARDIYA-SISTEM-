@@ -104,6 +104,7 @@
                             <select name="skill"><option value="all">Tüm vardiyalar</option><option value="day-evening">Sabah ve akşam</option><option value="morning">Sadece sabah</option><option value="evening">Sadece akşam</option><option value="night">Sadece gece</option></select>
                         </label>
                         <label class="check-field"><input name="joker" type="checkbox"><span>Joker — markette gerektiğinde çalışabilir</span></label>
+                        <label class="check-field" hidden><input name="marketSupport" type="checkbox"><span>Kadın market desteği olarak görev alabilir</span></label>
                         <label class="field"><span>Market vardiya yetkinliği</span><select name="marketSkill"><option value="both">Gece ve gündüz</option><option value="night">Sadece gece</option><option value="day">Sadece gündüz</option></select></label>
                         <button class="button button-primary" type="submit">Personel ekle</button>
                     </form>
@@ -112,9 +113,9 @@
 
                 <article class="card">
                     <div class="card-heading"><div><p class="eyebrow">MARKET EKİBİ</p><h3>🏪 Market personeli</h3></div><span id="marketCount" class="count">0</span></div>
-                    <p class="market-uyari">Kadın benzinlik personeli ihtiyaç halinde ek market desteği olabilir. Dönem içinde kişi başına kaç market görevi verileceğini aşağıdan belirleyin.</p>
+                    <p class="market-uyari">Yalnız Joker olarak işaretlenen veya profilinden kadın market desteği seçilen personel market vardiyasına yazılabilir. Dönemlik kullanım sınırını aşağıdan belirleyin.</p>
                     <div class="market-support-settings">
-                        <label class="check-field"><input id="allowFemaleMarketSupport" type="checkbox" checked><span>Kadın benzinlik personeli ek market desteği olarak kullanılabilir</span></label>
+                        <label class="check-field"><input id="allowFemaleMarketSupport" type="checkbox" checked><span>Profilinde ayrıca seçilen kadın personeller market desteği olabilir</span></label>
                         <label class="field"><span>Joker / kadın destek personeli için dönemlik kullanım sınırı</span><input id="jokerUsageLimit" type="number" min="1" max="84" value="1" required></label>
                         <small class="muted">Sınır her personel için, oluşturulan vardiya dönemi boyunca geçerlidir. Joker ve destek personeli aynı gün iki bölüme yazılmaz.</small>
                     </div>

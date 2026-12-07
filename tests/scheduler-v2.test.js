@@ -7,7 +7,7 @@ const people = (prefix, count, make = () => ({})) =>
 const input = () => ({
   startDate: '2026-11-16', days: 7,
   market: {permanent: people('M', 3), temporary: people('T', 3)},
-  petrol: {staff: people('P', 13, i => ({gender: i < 4 ? 'F' : 'M'}))}
+  petrol: {staff: people('P', 13, i => ({gender: i < 4 ? 'F' : 'M', marketSupport: i < 4}))}
 });
 
 function assertValidPlan(x, days) {
@@ -49,7 +49,7 @@ function assertValidPlan(x, days) {
           assert.ok(!(p.annualLeave || []).includes(day.date));
           assert.ok(!weekly.includes(id));
           const marketSupport = x.petrol.staff.includes(p) &&
-            (p.joker || (x.allowFemaleMarketSupport !== false && p.gender === 'F'));
+            (p.joker || (x.allowFemaleMarketSupport !== false && p.gender === 'F' && p.marketSupport));
           const skills = location === 'market' && marketSupport ? p.marketSkills : p.skills;
           assert.ok(!skills || skills.includes(shift));
           if (location === 'market' && x.petrol.staff.includes(p)) {
@@ -171,6 +171,19 @@ test('female petrol staff can cover an additional market vacancy after marked Jo
   }));
   assert.ok(validateJointSchedule({...x, allowFemaleMarketSupport: false}, result.schedule)
     .diagnostics.some(diagnostic => diagnostic.constraint === 'market_eligibility'));
+});
+
+test('female petrol staff are not assigned to market unless individually selected', async () => {
+  const {generateJointSchedule} = await engine;
+  const x = input();
+  x.market.temporary = [];
+  x.petrol.staff.forEach(person => { person.marketSupport = false; });
+
+  const result = await generateJointSchedule(x);
+  assert.equal(result.ok, false);
+  assert.equal(result.schedule, undefined);
+  assert.equal(result.diagnostics[0].constraint, 'market_loan_capacity');
+  assert.equal(result.diagnostics[0].available, 0);
 });
 
 test('configured Joker usage limit allows two marked Jokers to cover three market leaves', async () => {

@@ -9,7 +9,7 @@
  *   limits?: {maxNodes, maxMs}}.
  *
  * Person: {id: string, gender?: "M"|"F", skills?: Shift[],
- *   marketSkills?: Shift[], joker?: boolean, marketUsageLimit?: 1..84,
+ *   marketSkills?: Shift[], joker?: boolean, marketSupport?: boolean, marketUsageLimit?: 1..84,
  *   preference?: "active"|"passive",
  *   annualLeave?: string[], weeklyRest?: 0..6 | {[weekStart]: date},
  *   availableDates?: string[], from?: date, to?: date}.
@@ -122,6 +122,7 @@ export function validateScheduleInput(input) {
       }
       if (p.preference !== undefined && !['active', 'passive'].includes(p.preference)) add(`${p.id}: invalid preference.`);
       if (p.joker !== undefined && typeof p.joker !== 'boolean') add(`${p.id}: joker must be boolean.`);
+      if (p.marketSupport !== undefined && typeof p.marketSupport !== 'boolean') add(`${p.id}: marketSupport must be boolean.`);
       if (p.marketUsageLimit !== undefined &&
           (!Number.isInteger(p.marketUsageLimit) || p.marketUsageLimit < 1 || p.marketUsageLimit > 84))
         add(`${p.id}: marketUsageLimit must be an integer from 1 to 84.`);
@@ -181,7 +182,7 @@ async function solve(input, options) {
   const usageLimitFor = p => Math.min(p.marketUsageLimit ?? jokerUsageLimit, input.days);
   const allowFemaleMarketSupport = input.allowFemaleMarketSupport !== false;
   const marketSupport = p => petrolIds.has(p.id) &&
-    (p.joker === true || (allowFemaleMarketSupport && p.gender === 'F'));
+    (p.joker === true || (allowFemaleMarketSupport && p.gender === 'F' && p.marketSupport === true));
   const days = dates.map(date => ({date, market: {night: null, morning: null, evening: null, weeklyRest: [], annualLeave: []},
     petrol: {night: [], morning: [], evening: [], early: [], late: [], weeklyRest: [], annualLeave: []}}));
   let stop = null, best = null, deepest = -1, currentDay = 0;
@@ -633,7 +634,7 @@ export function validateJointSchedule(input, schedule) {
   const usageLimitFor = person => Math.min(person.marketUsageLimit ?? jokerUsageLimit, input.days);
   const allowFemaleMarketSupport = input.allowFemaleMarketSupport !== false;
   const marketSupport = person => petrolIds.has(person.id) &&
-    (person.joker === true || (allowFemaleMarketSupport && person.gender === 'F'));
+    (person.joker === true || (allowFemaleMarketSupport && person.gender === 'F' && person.marketSupport === true));
   const prior = new Map(), restCounts = new Map(), workCounts = new Map();
   for (const shift of input.previousShifts ?? []) {
     const time = Date.parse(shift.date + 'T00:00:00Z'), old = prior.get(shift.id);

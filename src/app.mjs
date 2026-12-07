@@ -70,7 +70,7 @@ function staffForId(id) {
 }
 
 function canSupportMarket(person) {
-    return person.joker || (state.allowFemaleMarketSupport && person.gender === 'F');
+    return person.joker || (state.allowFemaleMarketSupport && person.gender === 'F' && person.marketSupport);
 }
 
 function persist() {
@@ -119,10 +119,10 @@ function renderStaffCard(person, kind) {
     const badges = [
         `<span class="profile-badge ${person.active ? 'is-active' : 'is-passive'}">${person.active ? 'Aktif' : 'Pasif'}</span>`,
         petrol && person.joker ? '<span class="profile-badge is-joker">Joker</span>' : '',
-        petrol && !person.joker && person.gender === 'F' && state.allowFemaleMarketSupport
+        petrol && !person.joker && person.gender === 'F' && person.marketSupport && state.allowFemaleMarketSupport
             ? '<span class="profile-badge is-support">Market destek</span>' : ''
     ].filter(Boolean).join('');
-    return `<article class="staff-card ${kind === 'market' ? 'is-market' : 'is-petrol'}" data-kind="${kind}" data-id="${escapeHtml(person.id)}">
+    return `<article class="staff-card ${kind === 'market' ? 'is-market' : 'is-petrol'} ${person.gender === 'F' ? 'is-female' : ''}" data-kind="${kind}" data-id="${escapeHtml(person.id)}">
         <div class="staff-card-top">
             <span class="staff-avatar" aria-hidden="true">${escapeHtml(person.name.trim().slice(0, 1).toLocaleUpperCase('tr-TR'))}</span>
             <span class="staff-card-summary"><strong>${escapeHtml(person.name)}</strong><small>${escapeHtml(subtitle)}</small></span>
@@ -218,10 +218,11 @@ function renderStaffProfile() {
                     <label class="field"><span>${petrol ? 'Benzinlik vardiya yetkinliği' : 'Market vardiya yetkinliği'}</span><select name="skill">${selectOptions(skillOptions, person.skill)}</select></label>
                     ${petrol ? `
                         <label class="check-field profile-check"><input name="joker" type="checkbox" ${person.joker ? 'checked' : ''}><span>Joker olarak markette görev alabilir</span></label>
+                        ${person.gender === 'F' ? `<label class="check-field profile-check"><input name="marketSupport" type="checkbox" ${person.marketSupport ? 'checked' : ''}><span>Kadın market desteği olarak görev alabilir</span></label>` : ''}
                         <label class="field"><span>Market desteği yetkinliği</span><select name="marketSkill">${selectOptions([['both', 'Gece ve gündüz'], ['night', 'Sadece gece'], ['day', 'Sadece gündüz']], person.marketSkill)}</select></label>
                         <label class="field"><span>Haftalık sabit izin tercihi</span><select name="leavePreference">${selectOptions([['', 'Sistem seçsin'], ...DAYS.map((day, index) => [String(index), day])], person.leavePreference)}</select></label>
                         <label class="field"><span>Kişiye özel dönemlik market destek sınırı</span><input name="marketUsageLimit" type="number" min="1" max="84" placeholder="Genel ayarı kullan (${state.jokerUsageLimit})" value="${escapeHtml(person.marketUsageLimit ?? '')}"></label>
-                        <p class="profile-hint">Kadın personel, Joker seçili olmasa da genel market destek ayarı açıksa destek olabilir.</p>
+                        <p class="profile-hint">Kadın personel yalnız profilinde market desteği seçiliyse ve genel destek ayarı açıksa markete yazılabilir.</p>
                     ` : `
                         <label class="field"><span>Kadro türü</span><select name="temporary">${selectOptions([['false', 'Kalıcı kadro'], ['true', 'Geçici destek']], String(person.temporary))}</select></label>
                         <label class="field"><span>Haftalık izin tercihi</span><select name="leavePreference">${selectOptions([['', 'Sistem seçsin'], ...DAYS.map((day, index) => [String(index), day])], person.leavePreference)}</select></label>
@@ -412,7 +413,9 @@ function addPetrolStaff(form) {
     }
     state.petrolStaff.push({
         id: personId(name), name, gender: fields.get('gender'), active: fields.get('active') === 'true',
-        skill: fields.get('skill'), joker: fields.get('joker') === 'on', marketSkill: fields.get('marketSkill')
+        skill: fields.get('skill'), joker: fields.get('joker') === 'on',
+        marketSupport: fields.get('gender') === 'F' && fields.get('marketSupport') === 'on',
+        marketSkill: fields.get('marketSkill')
     });
     form.reset();
     renderStaff();
@@ -487,6 +490,7 @@ function saveStaffProfile(event) {
         person.leavePreference = leavePreference === '' ? null : Number(leavePreference);
         person.marketUsageLimit = usageLimit === '' ? null : Number(usageLimit);
         person.joker = fields.get('joker') === 'on';
+        person.marketSupport = person.gender === 'F' && fields.get('marketSupport') === 'on';
         person.marketSkill = fields.get('marketSkill');
     } else {
         person.temporary = temporary;
@@ -502,6 +506,7 @@ function saveStaffProfile(event) {
     }
     renderStaff();
     renderStaffProfile();
+    if (currentSchedule) renderSchedule();
     void persist();
     showToast(`${name} profil bilgileri güncellendi.`);
 }
@@ -895,6 +900,10 @@ function addEventListeners() {
     });
     $('#petrolStaffList').addEventListener('click', onStaffListClick);
     $('#marketStaffList').addEventListener('click', onStaffListClick);
+    $('#petrolStaffForm [name="gender"]').addEventListener('change', (event) => {
+        $('#petrolStaffForm [name="marketSupport"]').closest('label').hidden = event.target.value !== 'F';
+        if (event.target.value !== 'F') $('#petrolStaffForm [name="marketSupport"]').checked = false;
+    });
     $('#staffProfileContent').addEventListener('click', onStaffProfileClick);
     $('#staffProfileContent').addEventListener('submit', (event) => {
         if (event.target.id === 'staffProfileForm') saveStaffProfile(event);

@@ -17,7 +17,7 @@ test('legacy petrol and market profiles migrate without losing Joker or leave pr
 
     assert.deepEqual(state.petrolStaff[0], {
         id: 'sinan', name: 'SİNAN', gender: 'M', active: false, skill: 'all',
-        joker: true, marketSkill: 'day', leavePreference: null, marketUsageLimit: null
+        joker: true, marketSupport: false, marketSkill: 'day', leavePreference: null, marketUsageLimit: null
     });
     assert.equal(state.marketStaff[0].skill, 'night');
     assert.equal(state.marketStaff[0].leavePreference, 2);
@@ -29,7 +29,7 @@ test('new schema normalizes back to legacy-compatible profile records', () => {
     const state = normalizeState({
         petrolStaff: [{ id: 'staff-1', name: 'ÖZLEM', gender: 'F', active: true,
             skill: 'day-evening', joker: true, marketSkill: 'both',
-            leavePreference: 2, marketUsageLimit: 3 }],
+            marketSupport: true, leavePreference: 2, marketUsageLimit: 3 }],
         jokerUsageLimit: 3,
         allowFemaleMarketSupport: false,
         marketStaff: [{ id: 'market-1', name: 'ONUR', gender: 'M', skill: 'both',
@@ -44,7 +44,24 @@ test('new schema normalizes back to legacy-compatible profile records', () => {
     assert.equal(legacy.personeller[0].yetkinlik, 'sabah_aksam');
     assert.equal(legacy.personeller[0].izinTercihi, 2);
     assert.equal(legacy.personeller[0].marketKullanimLimiti, 3);
+    assert.equal(legacy.personeller[0].kadinMarketDestek, true);
     assert.equal(legacy.marketPersoneller[0].yetkinlik, 'ikisi_de');
+});
+
+test('female market support must be explicitly opted in and survives legacy round-trip', () => {
+    const state = normalizeState({
+        petrolStaff: [
+            { id: 'selected', name: 'SEÇİLİ', gender: 'F', marketSupport: true },
+            { id: 'not-selected', name: 'SEÇİLMEYEN', gender: 'F' }
+        ]
+    });
+    const legacy = toLegacyStaff(state);
+    const restored = fromLegacyData({ personeller: legacy.personeller });
+
+    assert.equal(state.petrolStaff[0].marketSupport, true);
+    assert.equal(state.petrolStaff[1].marketSupport, false);
+    assert.equal(restored.petrolStaff[0].marketSupport, true);
+    assert.equal(restored.petrolStaff[1].marketSupport, false);
 });
 
 test('Joker settings default safely and round-trip through legacy cloud payloads', () => {

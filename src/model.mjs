@@ -4,6 +4,50 @@ export function personId(name) {
     return String(name ?? '').trim().toLocaleLowerCase('tr-TR');
 }
 
+export function updateStaffGroup(state, group, field, value) {
+    const groups = {
+        all: [...state.petrolStaff, ...state.marketStaff],
+        petrol: state.petrolStaff,
+        market: state.marketStaff.filter((person) => !person.temporary)
+    };
+    const allowed = {
+        all: ['active', 'gender', 'marketSkill'],
+        petrol: ['active', 'gender', 'skill', 'joker', 'marketSkill'],
+        market: ['active', 'gender', 'skill', 'leavePreference', 'leaveReturnDayShift']
+    };
+    if (!Object.hasOwn(groups, group) || !allowed[group].includes(field)) {
+        throw new TypeError('Unsupported staff group or bulk update field.');
+    }
+
+    const valueIsValid = {
+        active: ['true', 'false'].includes(value),
+        gender: ['M', 'F'].includes(value),
+        skill: group === 'petrol'
+            ? ['all', 'day-evening', 'morning', 'evening', 'night'].includes(value)
+            : ['both', 'night', 'day'].includes(value),
+        marketSkill: ['both', 'night', 'day'].includes(value),
+        joker: ['true', 'false'].includes(value),
+        leavePreference: value === '' || /^[0-6]$/.test(value),
+        leaveReturnDayShift: ['true', 'false'].includes(value)
+    }[field];
+    if (!valueIsValid) throw new TypeError('Invalid bulk update value.');
+
+    const staff = groups[group];
+    for (const person of staff) {
+        if (field === 'active' || field === 'joker' || field === 'leaveReturnDayShift') {
+            person[field] = value === 'true';
+        } else if (field === 'leavePreference') {
+            person[field] = value === '' ? null : Number(value);
+        } else if (group === 'all' && field === 'marketSkill') {
+            if (state.petrolStaff.includes(person)) person.marketSkill = value;
+            else person.skill = value;
+        } else {
+            person[field] = value;
+        }
+    }
+    return staff.length;
+}
+
 export function emptyState() {
     return {
         version: STORAGE_VERSION,

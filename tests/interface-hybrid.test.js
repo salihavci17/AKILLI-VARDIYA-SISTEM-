@@ -12,6 +12,7 @@ test('legacy single-page cards expose the V2 planner rather than the old schedul
     for (const id of ['staffPanel', 'rulesPanel', 'schedulePanel', 'generateButton', 'cancelGeneration',
         'petrolStaffForm', 'marketStaffForm', 'leaveForm', 'ruleForm', 'savedScheduleSelect',
         'downloadCsv', 'downloadImage', 'shareWhatsApp', 'allowFemaleMarketSupport', 'jokerUsageLimit',
+        'bulkStaffForm', 'bulkStaffGroup', 'bulkStaffField', 'bulkStaffValue',
         'printSchedule', 'scheduleStats']) {
         assert.match(page, new RegExp(`id="${id}"`));
     }
@@ -24,6 +25,7 @@ test('legacy single-page cards expose the V2 planner rather than the old schedul
     assert.match(app, /navigator\.share/);
     assert.match(app, /https:\/\/wa\.me\/\?text=/);
     assert.match(app, /count\.weekend\+\+/);
+    assert.match(app, /updateStaffGroup\(state, group, field, value\)/);
 });
 
 test('draft edits include weekly leave and remain subject to joint validation at save', () => {

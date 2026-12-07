@@ -4,48 +4,75 @@ export function personId(name) {
     return String(name ?? '').trim().toLocaleLowerCase('tr-TR');
 }
 
-export function updateStaffGroup(state, group, field, value) {
-    const groups = {
-        all: [...state.petrolStaff, ...state.marketStaff],
-        petrol: state.petrolStaff,
-        market: state.marketStaff.filter((person) => !person.temporary)
+export function getStaffHistory(state, person) {
+    const shifts = {
+        night: '00:00–08:00',
+        day: '08:00–16:00',
+        morning: '08:00–16:00',
+        evening: '16:00–00:00',
+        early: '07:00–15:00',
+        intervalMorning: '07:00–15:00',
+        late: '15:00–23:00',
+        intervalEvening: '15:00–23:00'
     };
-    const allowed = {
-        all: ['active', 'gender', 'marketSkill'],
-        petrol: ['active', 'gender', 'skill', 'joker', 'marketSkill'],
-        market: ['active', 'gender', 'skill', 'leavePreference', 'leaveReturnDayShift']
+    const matches = (value) => {
+        const reference = typeof value === 'object'
+            ? value?.id ?? value?.staffId ?? value?.name ?? value?.isim : value;
+        return reference === person.id || personId(reference) === personId(person.name);
     };
-    if (!Object.hasOwn(groups, group) || !allowed[group].includes(field)) {
-        throw new TypeError('Unsupported staff group or bulk update field.');
-    }
-
-    const valueIsValid = {
-        active: ['true', 'false'].includes(value),
-        gender: ['M', 'F'].includes(value),
-        skill: group === 'petrol'
-            ? ['all', 'day-evening', 'morning', 'evening', 'night'].includes(value)
-            : ['both', 'night', 'day'].includes(value),
-        marketSkill: ['both', 'night', 'day'].includes(value),
-        joker: ['true', 'false'].includes(value),
-        leavePreference: value === '' || /^[0-6]$/.test(value),
-        leaveReturnDayShift: ['true', 'false'].includes(value)
-    }[field];
-    if (!valueIsValid) throw new TypeError('Invalid bulk update value.');
-
-    const staff = groups[group];
-    for (const person of staff) {
-        if (field === 'active' || field === 'joker' || field === 'leaveReturnDayShift') {
-            person[field] = value === 'true';
-        } else if (field === 'leavePreference') {
-            person[field] = value === '' ? null : Number(value);
-        } else if (group === 'all' && field === 'marketSkill') {
-            if (state.petrolStaff.includes(person)) person.marketSkill = value;
-            else person.skill = value;
-        } else {
-            person[field] = value;
+    const isAnnualLeave = (date) => state.annualLeaves.some((leave) =>
+        leave.staffId === person.id && leave.start <= date && date <= leave.end);
+    const history = [];
+    for (const schedule of state.schedules) {
+        for (const [service, days] of [['Market', schedule.market], ['Benzinlik', schedule.petrol]]) {
+            for (const day of days) {
+                for (const [shift, assignments] of Object.entries(day.shifts ?? {})) {
+                    if ((assignments ?? []).some(matches)) {
+                        history.push({
+                            date: day.date,
+                            service,
+                            shift: shifts[shift] ?? shift,
+                            kind: 'Vardiya',
+                            period: schedule.startDate
+                        });
+                    }
+                }
+                if ((day.leave ?? []).some(matches)) {
+                    history.push({
+                        date: day.date,
+                        service,
+                        shift: '—',
+                        kind: isAnnualLeave(day.date) ? 'Yıllık izin' : 'Haftalık izin',
+                        period: schedule.startDate
+                    });
+                }
+            }
         }
     }
-    return staff.length;
+
+    for (const entry of state.history) {
+        if (!matches(entry.staffId ?? entry.personel ?? entry.id)) continue;
+        const date = String(entry.date ?? entry.tarih ?? '').slice(0, 10);
+        if (!date) continue;
+        const rawShift = String(entry.shift ?? entry.vardiya ?? '');
+        const normalized = rawShift.toLocaleLowerCase('tr-TR').replaceAll('_', '');
+        let shift = shifts[rawShift] ?? rawShift;
+        if (normalized.includes('gece') || normalized === 'night') shift = shifts.night;
+        else if (normalized.includes('arasabah') || normalized.includes('07:00')) shift = shifts.early;
+        else if (normalized.includes('araaksam') || normalized.includes('15:00')) shift = shifts.late;
+        else if (normalized.includes('sabah') || normalized.includes('08:00')) shift = shifts.morning;
+        else if (normalized.includes('aksam') || normalized.includes('16:00')) shift = shifts.evening;
+        const service = entry.service === 'market' || entry.bolum === 'market' ? 'Market' : 'Benzinlik';
+        history.push({ date, service, shift, kind: 'Geçmiş kayıt', period: 'Önceki dönem' });
+    }
+
+    const unique = new Map();
+    for (const entry of history) {
+        const key = `${entry.date}:${entry.service}:${entry.shift}`;
+        if (!unique.has(key)) unique.set(key, entry);
+    }
+    return [...unique.values()].sort((a, b) =>
+        b.date.localeCompare(a.date) || a.service.localeCompare(b.service, 'tr'));
 }
 
 export function emptyState() {
@@ -123,7 +150,12 @@ export function normalizeState(raw = {}) {
         active: p.active ?? p.aktif !== false,
         skill: normalizeSkill(p.skill ?? p.yetkinlik),
         joker: p.joker === true || p.marketGorevli === true,
-        marketSkill: normalizeSkill(p.marketSkill ?? p.marketYetkinlik, true)
+        marketSkill: normalizeSkill(p.marketSkill ?? p.marketYetkinlik, true),
+        leavePreference: Number.isInteger(p.leavePreference) ? p.leavePreference
+            : Number.isInteger(p.izinTercihi) ? p.izinTercihi : null,
+        marketUsageLimit: Number.isInteger(p.marketUsageLimit) && p.marketUsageLimit >= 1 && p.marketUsageLimit <= 84
+            ? p.marketUsageLimit : Number.isInteger(p.marketKullanimLimiti) &&
+                p.marketKullanimLimiti >= 1 && p.marketKullanimLimiti <= 84 ? p.marketKullanimLimiti : null
     })).filter((p) => p.name);
     state.marketStaff = (Array.isArray(raw.marketStaff) ? raw.marketStaff
         : Array.isArray(raw.marketPersoneller) ? raw.marketPersoneller : []).map((p) => ({
@@ -201,7 +233,9 @@ export function toLegacyStaff(state) {
                 evening: 'sadece_aksam', night: 'sadece_gece' })[p.skill] || 'hepsi',
             joker: p.joker,
             marketGorevli: p.joker,
-            marketYetkinlik: ({ both: 'ikisi_de', day: 'sadece_gunduz', night: 'sadece_gece' })[p.marketSkill] || 'ikisi_de'
+            marketYetkinlik: ({ both: 'ikisi_de', day: 'sadece_gunduz', night: 'sadece_gece' })[p.marketSkill] || 'ikisi_de',
+            izinTercihi: p.leavePreference ?? null,
+            marketKullanimLimiti: p.marketUsageLimit ?? null
         })),
         marketPersoneller: state.marketStaff.map((p) => ({
             isim: p.name,

@@ -126,6 +126,8 @@ export function buildSchedulerInput(state, startDate, weeks, includeHistory = tr
         skills: petrolSkills(person.skill),
         marketSkills: marketSkills(person.marketSkill),
         joker: person.joker,
+        ...(Number.isInteger(person.leavePreference) ? { weeklyRest: person.leavePreference } : {}),
+        ...(Number.isInteger(person.marketUsageLimit) ? { marketUsageLimit: person.marketUsageLimit } : {}),
         preference: person.active ? 'active' : 'passive',
         annualLeave: [...annual.get(person.id).dates]
     }));

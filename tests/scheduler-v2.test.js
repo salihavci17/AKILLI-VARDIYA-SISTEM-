@@ -203,6 +203,38 @@ test('configured Joker usage limit allows two marked Jokers to cover three marke
     .diagnostics.some(diagnostic => diagnostic.constraint === 'joker_limit'));
 });
 
+test('individual market support limits override the global setting', async () => {
+  const {generateJointSchedule, validateJointSchedule} = await engine;
+  const x = input();
+  x.market.temporary = [];
+  x.allowFemaleMarketSupport = false;
+  x.jokerUsageLimit = 3;
+  x.market.permanent.forEach((p, i) => { p.weeklyRest = i + 1; });
+  const [first, second] = x.petrol.staff.slice(4, 6);
+  for (const person of [first, second]) {
+    person.joker = true;
+    person.marketSkills = ['night', 'morning', 'evening'];
+  }
+  first.marketUsageLimit = 1;
+  second.marketUsageLimit = 2;
+
+  const result = await generateJointSchedule(x);
+  assert.equal(result.ok, true, JSON.stringify(result.diagnostics));
+  assert.equal(validateJointSchedule(x, result.schedule).valid, true);
+  const uses = new Map();
+  for (const day of result.schedule.market) {
+    for (const shift of ['night', 'day', 'evening']) {
+      const id = day.shifts[shift][0];
+      if (id === first.id || id === second.id) uses.set(id, (uses.get(id) || 0) + 1);
+    }
+  }
+  assert.equal(uses.get(first.id), 1);
+  assert.equal(uses.get(second.id), 2);
+  assert.ok(validateJointSchedule({...x, petrol: { staff: x.petrol.staff.map(person =>
+    person.id === second.id ? {...person, marketUsageLimit: 1} : person) }}, result.schedule)
+    .diagnostics.some(diagnostic => diagnostic.constraint === 'joker_limit'));
+});
+
 test('temporary availability and limited-use Jokers can jointly meet preflight demand', async () => {
   const {generateJointSchedule, validateJointSchedule} = await engine;
   const x = input();
